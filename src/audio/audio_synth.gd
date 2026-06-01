@@ -37,7 +37,6 @@ static func engine_layer(base_freq: float, brightness: float) -> AudioStreamWAV:
 	return _wav(samples)
 
 # One-pole low-passed noise loop. alpha (0..1): low = smooth (wind), high = bright (screech).
-# The wrap is crossfaded so the loop point doesn't click.
 static func noise_loop(alpha: float, duration: float) -> AudioStreamWAV:
 	var n := int(float(MIX_RATE) * duration)
 	var samples := PackedFloat32Array()
@@ -47,6 +46,29 @@ static func noise_loop(alpha: float, duration: float) -> AudioStreamWAV:
 		var x := randf() * 2.0 - 1.0
 		y += alpha * (x - y)
 		samples[i] = y
+	return _finish_loop(samples)
+
+# Surface bed: low-passed noise modulated by a slow random envelope. grain (0..1) is how
+# rough/crunchy it is (loose surfaces high, smooth tarmac/ice low). alpha sets brightness.
+static func surface_bed(alpha: float, grain: float, duration: float) -> AudioStreamWAV:
+	var n := int(float(MIX_RATE) * duration)
+	var samples := PackedFloat32Array()
+	samples.resize(n)
+	var y := 0.0
+	var env := 1.0
+	var env_target := 1.0
+	for i in n:
+		if i % 220 == 0:
+			env_target = lerpf(1.0, randf(), grain)  # grain deepens the amplitude dips
+		env = lerpf(env, env_target, 0.06)
+		var x := randf() * 2.0 - 1.0
+		y += alpha * (x - y)
+		samples[i] = y * env
+	return _finish_loop(samples)
+
+# Normalize to unit peak and crossfade the wrap so the loop point doesn't click.
+static func _finish_loop(samples: PackedFloat32Array) -> AudioStreamWAV:
+	var n := samples.size()
 	var peak := 0.0
 	for i in n:
 		peak = maxf(peak, absf(samples[i]))

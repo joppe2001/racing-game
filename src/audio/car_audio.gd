@@ -20,6 +20,8 @@ var _tires: Array[AudioStreamPlayer3D] = []
 var _wind: AudioStreamPlayer3D
 var _surface: AudioStreamPlayer3D
 var _surface_streams: Dictionary = {}
+var _surface_pitch: Dictionary = {}
+var _surface_loud: Dictionary = {}
 var _current_surface: int = -1
 
 func _ready() -> void:
@@ -77,13 +79,18 @@ func _update_wind(speed: float) -> void:
 
 # --- Surface ------------------------------------------------------------------
 func _setup_surface() -> void:
+	# Distinct texture per surface: smooth high tarmac hum, low crunchy dirt rumble, mid
+	# swishy grass, faint glassy ice. Loudness scales with how rough the surface is, so
+	# going off-road is obviously louder and ice goes near-silent.
 	_surface_streams = {
-		SurfaceType.Type.ASPHALT: AudioSynth.noise_loop(0.05, 1.0),
-		SurfaceType.Type.DIRT: AudioSynth.noise_loop(0.25, 1.0),
-		SurfaceType.Type.GRASS: AudioSynth.noise_loop(0.18, 1.0),
-		SurfaceType.Type.ICE: AudioSynth.noise_loop(0.04, 1.0),
+		SurfaceType.Type.ASPHALT: AudioSynth.surface_bed(0.5, 0.1, 1.0),
+		SurfaceType.Type.DIRT: AudioSynth.surface_bed(0.18, 0.85, 1.0),
+		SurfaceType.Type.GRASS: AudioSynth.surface_bed(0.3, 0.6, 1.0),
+		SurfaceType.Type.ICE: AudioSynth.surface_bed(0.6, 0.05, 1.0),
 	}
-	_surface = _make_player(_surface_streams[SurfaceType.Type.ASPHALT], 4.0)
+	_surface_pitch = {SurfaceType.Type.ASPHALT: 1.1, SurfaceType.Type.DIRT: 0.8, SurfaceType.Type.GRASS: 1.0, SurfaceType.Type.ICE: 1.4}
+	_surface_loud = {SurfaceType.Type.ASPHALT: 0.4, SurfaceType.Type.DIRT: 1.0, SurfaceType.Type.GRASS: 0.85, SurfaceType.Type.ICE: 0.15}
+	_surface = _make_player(_surface_streams[SurfaceType.Type.ASPHALT], 5.0)
 
 func _update_surface(wheels: Array, speed: float) -> void:
 	var surf: int = SurfaceType.Type.ASPHALT
@@ -94,8 +101,10 @@ func _update_surface(wheels: Array, speed: float) -> void:
 	if surf != _current_surface:
 		_current_surface = surf
 		_surface.stream = _surface_streams.get(surf, _surface_streams[SurfaceType.Type.ASPHALT])
+		_surface.pitch_scale = _surface_pitch.get(surf, 1.0)
 		_surface.play()
-	_set_volume(_surface, clampf((speed - 5.0) / 15.0, 0.0, 1.0) * 0.35)  # silent below 5 m/s
+	var gate := clampf((speed - 4.0) / 12.0, 0.0, 1.0)  # silent below ~4 m/s
+	_set_volume(_surface, gate * float(_surface_loud.get(surf, 0.5)))
 
 # --- helpers ------------------------------------------------------------------
 func _make_player(stream: AudioStream, unit_size: float) -> AudioStreamPlayer3D:
