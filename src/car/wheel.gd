@@ -8,6 +8,8 @@ class_name Wheel extends Node3D
 #          fy (lateral) and applied as one apply_force. Steering angle comes from
 #          car.gd rotating this node about Y, so forward/right read straight off
 #          global_transform — the wheel itself stays steering-agnostic.
+# Phase 7: per-wheel rolling resistance (Crr·normal_load) folded into the forward
+#          force, outside the friction ellipse. Drag + downforce live on the chassis.
 
 const MIN_VEL_FOR_SLIP := 1.0  # plan task 5: min-velocity clamp avoids /0 in slip math
 
@@ -21,6 +23,7 @@ const MIN_VEL_FOR_SLIP := 1.0  # plan task 5: min-velocity clamp avoids /0 in sl
 # Tire / drivetrain (set per-tick by car.gd; tire_model + is_driven set in car._ready)
 @export var tire_model: TireModel
 @export var is_driven: bool = false
+@export var rolling_resistance: float = 0.015  # Crr, set per-wheel by car.gd (Phase 7)
 var drive_torque: float = 0.0
 var brake_torque: float = 0.0
 var wheel_inertia: float = 1.2
@@ -125,21 +128,37 @@ func _physics_process(delta: float) -> void:
 	_long_force = fx
 	_lat_force = fy
 
+	# Rolling resistance: tire-hysteresis loss opposing the roll direction, ∝ normal
+	# load. Ramped to zero below MIN_VEL_FOR_SLIP so it can't reverse the car at rest.
+	# Kept outside the friction ellipse — it's a loss, not grip-limited tire force.
+	var rr_force: float = -rolling_resistance * normal_load * clampf(long_velocity / MIN_VEL_FOR_SLIP, -1.0, 1.0)
+
 	# fy > 0 means sliding toward +right, so the restoring force points along -right.
-	var tire_force := forward * fx - right * fy
+	var tire_force := forward * (fx + rr_force) - right * fy
 	_body.apply_force(tire_force, _contact_point - _body.global_position)
 
 	# Wheel angular dynamics: drive_torque adds, tire reaction (fx·r) opposes spin.
 	# Use the clipped fx so wheelspin rises correctly once grip is spent on cornering.
-	_integrate_wheel_spin(delta, -fx * wheel_radius)
+	# Pass the local tire stiffness so the spin integrator damps it implicitly; clamp
+	# ≥0 so the past-peak wheelspin region stays plain (genuine positive feedback).
+	var dfx_dslip: float = 0.0
+	if tire_model != null:
+		dfx_dslip = maxf(0.0, tire_model.longitudinal_slope(_slip_ratio, normal_load))
+	var spin_stiffness := wheel_radius * wheel_radius * dfx_dslip / long_denom
+	_integrate_wheel_spin(delta, -fx * wheel_radius, spin_stiffness)
 
 	if _visual != null:
 		_visual.position.y = -current_length
 
-func _integrate_wheel_spin(delta: float, tire_torque: float) -> void:
-	# Apply drive + tire reaction first, then brake (clamp toward zero so wheel locks
-	# cleanly when brake torque exceeds the spin energy available).
-	var omega := _wheel_angular_velocity + (drive_torque + tire_torque) * delta / wheel_inertia
+func _integrate_wheel_spin(delta: float, tire_torque: float, spin_stiffness: float = 0.0) -> void:
+	# SEMI-IMPLICIT spin update. Only the tire-reaction torque is stiff near zero slip
+	# (it depends on ω); drive torque does not, so it stays explicit to keep launch
+	# response crisp. Damping the tire term by (1 + a·spin_stiffness) — backward-Euler
+	# linearization, a = dt/inertia, spin_stiffness = r²·(dfx/dslip)/denom clamped ≥0 —
+	# kills the ±30 kN coast buzz that plain explicit Euler produced. Brake then clamps
+	# toward zero so the wheel locks cleanly.
+	var a := delta / wheel_inertia
+	var omega := _wheel_angular_velocity + a * drive_torque + a * tire_torque / (1.0 + a * spin_stiffness)
 	if brake_torque > 0.0:
 		var brake_d_omega: float = brake_torque * delta / wheel_inertia
 		if brake_d_omega >= absf(omega):

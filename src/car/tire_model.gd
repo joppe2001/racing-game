@@ -21,6 +21,18 @@ func longitudinal_force(slip_ratio: float, normal_load: float) -> float:
 	var inner := bx - curvature * (bx - atan(bx))
 	return normal_load * peak_long_grip * sin(shape_long * atan(inner))
 
+func longitudinal_slope(slip_ratio: float, normal_load: float) -> float:
+	# d(longitudinal_force)/d(slip_ratio), via finite difference. The wheel's
+	# semi-implicit spin integrator needs this to damp the stiff near-zero-slip
+	# region (where explicit Euler oscillates). Sign is preserved; the caller
+	# clamps to ≥0 so the past-peak (genuine wheelspin) region stays plain explicit.
+	if normal_load <= 0.0:
+		return 0.0
+	var eps := 0.001
+	var f0 := longitudinal_force(slip_ratio, normal_load)
+	var f1 := longitudinal_force(slip_ratio + eps, normal_load)
+	return (f1 - f0) / eps
+
 func lateral_force(slip_angle: float, normal_load: float) -> float:
 	if normal_load <= 0.0:
 		return 0.0

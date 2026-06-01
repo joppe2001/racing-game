@@ -24,3 +24,6 @@ engine_torque_const = 2400.0
 brake_torque_max = 1000.0
 drive_axle = 1
 steer_max_angle_deg = 35.0
+drag_area_cd = 0.8
+downforce_area_cl = 0.3
+rolling_resistance = 0.015

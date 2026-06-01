@@ -4,11 +4,15 @@ class_name Car extends RigidBody3D
 # Phase 6: front-wheel steering — the car rotates the front Wheel nodes about Y so
 #          their lateral tire forces turn the car. Engine RPM curve, transmission,
 #          and speed-sensitive/smoothed steering arrive in Phase 8+.
+# Phase 7: chassis aero — quadratic drag (bounds top speed) + downforce (compresses
+#          suspension for high-speed grip). Rolling resistance lives per-wheel.
 # Forward = -Z. Positive steer = left. All numerics flow from the CarTuning resource.
 
 const DRIVE_AXLE_FRONT := 0
 const DRIVE_AXLE_REAR := 1
 const DRIVE_AXLE_ALL := 2
+
+const AIR_DENSITY := 1.225  # kg/m³ at sea level
 
 @export var tuning: CarTuning
 
@@ -50,6 +54,7 @@ func _apply_wheel_tuning(w: Wheel, is_front: bool) -> void:
 	w.max_length = tuning.max_length
 	w.wheel_inertia = tuning.wheel_inertia
 	w.tire_model = tuning.tire_model
+	w.rolling_resistance = tuning.rolling_resistance
 	if is_front:
 		w.stiffness = tuning.front_stiffness
 		w.damping = tuning.front_damping
@@ -80,6 +85,21 @@ func _physics_process(_delta: float) -> void:
 	_distribute_torques()
 	_apply_arb(_wheel_fl, _wheel_fr, tuning.front_arb_stiffness)
 	_apply_arb(_wheel_rl, _wheel_rr, tuning.rear_arb_stiffness)
+	_apply_aero()
+
+func _apply_aero() -> void:
+	var v := linear_velocity
+	var speed := v.length()
+	if speed < 0.01:
+		return
+	# Drag: opposes the velocity vector, grows with v². F = 0.5·ρ·CdA·|v|·v.
+	var drag := -0.5 * AIR_DENSITY * tuning.drag_area_cd * speed * v
+	apply_central_force(drag)
+	# Downforce: presses the chassis toward the track along its own down axis. This
+	# compresses the suspension → higher tire normal load → more grip at speed (the
+	# coupling is implicit; wheels read the deeper compression next tick).
+	var down_mag := 0.5 * AIR_DENSITY * tuning.downforce_area_cl * speed * speed
+	apply_central_force(-global_transform.basis.y * down_mag)
 
 func _apply_steering() -> void:
 	# Rotate the front wheel nodes about their local Y. Pure-Y rotation keeps the

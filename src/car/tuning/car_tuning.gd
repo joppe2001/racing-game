@@ -30,3 +30,8 @@ class_name CarTuning extends Resource
 # Steering (Phase 6). Speed-sensitive max angle + input smoothing arrive in Phase 8;
 # for now front wheels swing to this fixed lock straight from raw input.
 @export var steer_max_angle_deg: float = 35.0
+
+# Aerodynamics & rolling resistance (Phase 7). Air density ρ is a constant in car.gd.
+@export var drag_area_cd: float = 0.8       # Cd·A (m²); F_drag = 0.5·ρ·CdA·|v|·v
+@export var downforce_area_cl: float = 0.3  # Cl·A (m²); F_down = 0.5·ρ·ClA·v² (downward)
+@export var rolling_resistance: float = 0.015  # Crr; F_rr = Crr·normal_load per wheel
