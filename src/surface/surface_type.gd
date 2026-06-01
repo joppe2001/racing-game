@@ -21,6 +21,14 @@ const ROLL_RESIST_MULT := {
 	Type.ICE: 0.8,
 }
 
+# 0..1 surface roughness — feeds camera shake (Phase 11) and surface audio (Phase 12).
+const ROUGHNESS := {
+	Type.ASPHALT: 0.0,
+	Type.DIRT: 0.6,
+	Type.GRASS: 0.5,
+	Type.ICE: 0.1,
+}
+
 const META_KEY := "surface"
 
 static func grip(t: int) -> float:
@@ -28,6 +36,9 @@ static func grip(t: int) -> float:
 
 static func roll_resist(t: int) -> float:
 	return ROLL_RESIST_MULT.get(t, 1.0)
+
+static func roughness(t: int) -> float:
+	return ROUGHNESS.get(t, 0.0)
 
 # Read the surface tag off a raycast collider (the StaticBody). Untagged → ASPHALT.
 static func from_collider(collider: Object) -> int:

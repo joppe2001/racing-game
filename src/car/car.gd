@@ -201,12 +201,30 @@ func _avg_driven_omega(pairs: Array) -> float:
 		sum += pair[0]._wheel_angular_velocity + pair[1]._wheel_angular_velocity
 	return sum / float(pairs.size() * 2)
 
-# Telemetry for testbenches / HUD (Phase 17).
+# Telemetry for testbenches / HUD (Phase 17) / cameras (Phase 11).
 func engine_rpm() -> float:
 	return _engine.rpm
 
 func current_gear() -> int:
 	return _transmission.gear
+
+func steer_input() -> float:
+	return _input_steer  # +1 = full left, used for camera yaw-lead
+
+func avg_suspension_compression() -> float:
+	var sum := 0.0
+	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
+		sum += w._suspension_compression
+	return sum * 0.25
+
+func surface_roughness() -> float:
+	var sum := 0.0
+	var n := 0
+	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
+		if w._grounded:
+			sum += SurfaceType.roughness(w._surface_type)
+			n += 1
+	return sum / float(n) if n > 0 else 0.0
 
 func _apply_arb(left: Wheel, right: Wheel, k: float) -> void:
 	if not (left._grounded and right._grounded):

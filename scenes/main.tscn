@@ -1,7 +1,10 @@
-[gd_scene format=3 uid="uid://b0a0a0a0a0a0a"]
+[gd_scene load_steps=14 format=3 uid="uid://b0a0a0a0a0a0a"]
 
-[ext_resource type="Script" uid="uid://daydf1sf2sjks" path="res://scenes/free_fly_camera.gd" id="1_freefly"]
-[ext_resource type="PackedScene" uid="uid://b2carmain0000" path="res://src/car/car.tscn" id="2_car"]
+[ext_resource type="PackedScene" uid="uid://b2carmain0000" path="res://src/car/car.tscn" id="1_car"]
+[ext_resource type="Script" path="res://src/camera/camera_manager.gd" id="2_mgr"]
+[ext_resource type="Script" path="res://src/camera/chase_camera.gd" id="3_chase"]
+[ext_resource type="Script" path="res://src/camera/hood_camera.gd" id="4_hood"]
+[ext_resource type="Script" path="res://src/camera/bumper_camera.gd" id="5_bumper"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_horizon_color = Color(0.64, 0.66, 0.68, 1)
@@ -30,36 +33,77 @@ roughness = 0.9
 [sub_resource type="BoxMesh" id="BoxMesh_floor"]
 size = Vector3(200, 0.2, 200)
 
-[sub_resource type="BoxMesh" id="BoxMesh_marker"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_patch"]
+size = Vector3(22, 0.04, 70)
 
-[node name="Main" type="Node3D" unique_id=1889801728]
+[sub_resource type="BoxMesh" id="BoxMesh_patch"]
+size = Vector3(22, 0.04, 70)
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=538116473]
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_grass"]
+albedo_color = Color(0.3, 0.55, 0.25, 1)
+roughness = 1.0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ice"]
+albedo_color = Color(0.72, 0.85, 0.92, 1)
+roughness = 0.1
+metallic = 0.3
+
+[node name="Main" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_main")
 
-[node name="Sun" type="DirectionalLight3D" parent="." unique_id=7256530]
+[node name="Sun" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 20, 0)
 light_energy = 1.2
 shadow_enabled = true
 
-[node name="Floor" type="StaticBody3D" parent="." unique_id=352014120]
+[node name="Floor" type="StaticBody3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Floor" unique_id=111246511]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Floor"]
 shape = SubResource("BoxShape3D_floor")
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="Floor" unique_id=1876207309]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.046926975, 0.33427238, 0.4186139)
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Floor"]
 material_override = SubResource("StandardMaterial3D_floor")
 mesh = SubResource("BoxMesh_floor")
 
-[node name="OriginMarker" type="MeshInstance3D" parent="." unique_id=1277008133]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 0.5, 0)
-mesh = SubResource("BoxMesh_marker")
+[node name="GrassPatch" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13, 0, -35)
+metadata/surface = 2
 
-[node name="Car" parent="." unique_id=14301164 instance=ExtResource("2_car")]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="GrassPatch"]
+shape = SubResource("BoxShape3D_patch")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="GrassPatch"]
+material_override = SubResource("StandardMaterial3D_grass")
+mesh = SubResource("BoxMesh_patch")
+
+[node name="IcePatch" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13, 0, -35)
+metadata/surface = 3
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="IcePatch"]
+shape = SubResource("BoxShape3D_patch")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="IcePatch"]
+material_override = SubResource("StandardMaterial3D_ice")
+mesh = SubResource("BoxMesh_patch")
+
+[node name="Car" parent="." instance=ExtResource("1_car")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
 
-[node name="FreeFlyCamera" type="Camera3D" parent="." unique_id=297539721]
-transform = Transform3D(0.866025, -0.25, 0.433013, 0, 0.866025, 0.5, -0.5, -0.433013, 0.75, 6, 4, 8)
-script = ExtResource("1_freefly")
+[node name="CameraManager" type="Node3D" parent="."]
+script = ExtResource("2_mgr")
+target_path = NodePath("../Car")
+
+[node name="ChaseCamera" type="Camera3D" parent="CameraManager"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 8)
+current = true
+script = ExtResource("3_chase")
+
+[node name="HoodCamera" type="Camera3D" parent="CameraManager"]
+script = ExtResource("4_hood")
+
+[node name="BumperCamera" type="Camera3D" parent="CameraManager"]
+script = ExtResource("5_bumper")
