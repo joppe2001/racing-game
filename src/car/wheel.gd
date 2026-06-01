@@ -178,6 +178,24 @@ func _integrate_wheel_spin(delta: float, tire_torque: float, spin_stiffness: flo
 			omega -= signf(omega) * brake_d_omega
 	_wheel_angular_velocity = omega
 
+const SKID_SLIP_RATIO := 0.4    # |slip ratio| where rubber starts laying (spin / lock-up)
+const SKID_SLIP_ANGLE := 0.15   # rad (~8.6°) of slip angle where a slide starts marking
+
+func is_grounded() -> bool:
+	return _grounded
+
+func contact_point() -> Vector3:
+	return _contact_point
+
+# 0..1 "how hard is this wheel skidding right now" — drives skidmark alpha/width (Phase 16).
+# Combines longitudinal slip (spin/lock-up) and lateral slip angle (slides/drift).
+func skid_amount() -> float:
+	if not _grounded:
+		return 0.0
+	var longitudinal := clampf((absf(_slip_ratio) - SKID_SLIP_RATIO) / 0.5, 0.0, 1.0)
+	var lateral := clampf((absf(_slip_angle) - SKID_SLIP_ANGLE) / 0.4, 0.0, 1.0)
+	return maxf(longitudinal, lateral)
+
 func reset_spin() -> void:
 	# Called by car reset (Phase 8) so a teleported car doesn't keep its old wheel spin.
 	_wheel_angular_velocity = 0.0

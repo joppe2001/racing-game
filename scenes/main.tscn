@@ -1,10 +1,11 @@
-[gd_scene load_steps=14 format=3 uid="uid://b0a0a0a0a0a0a"]
+[gd_scene load_steps=15 format=3 uid="uid://b0a0a0a0a0a0a"]
 
 [ext_resource type="PackedScene" uid="uid://b2carmain0000" path="res://src/car/car.tscn" id="1_car"]
 [ext_resource type="Script" path="res://src/camera/camera_manager.gd" id="2_mgr"]
 [ext_resource type="Script" path="res://src/camera/chase_camera.gd" id="3_chase"]
 [ext_resource type="Script" path="res://src/camera/hood_camera.gd" id="4_hood"]
 [ext_resource type="Script" path="res://src/camera/bumper_camera.gd" id="5_bumper"]
+[ext_resource type="Script" path="res://src/fx/skid_marks.gd" id="6_skid"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_horizon_color = Color(0.64, 0.66, 0.68, 1)
@@ -92,6 +93,10 @@ mesh = SubResource("BoxMesh_patch")
 
 [node name="Car" parent="." instance=ExtResource("1_car")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
+
+[node name="SkidMarks" type="MeshInstance3D" parent="."]
+script = ExtResource("6_skid")
+car_path = NodePath("../Car")
 
 [node name="CameraManager" type="Node3D" parent="."]
 script = ExtResource("2_mgr")

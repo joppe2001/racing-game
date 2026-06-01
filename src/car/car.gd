@@ -211,6 +211,9 @@ func current_gear() -> int:
 func steer_input() -> float:
 	return _input_steer  # +1 = full left, used for camera yaw-lead
 
+func wheels() -> Array:
+	return [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]
+
 func avg_suspension_compression() -> float:
 	var sum := 0.0
 	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
