@@ -1,6 +1,7 @@
-[gd_scene load_steps=9 format=3 uid="uid://b0a0a0a0a0a0a"]
+[gd_scene load_steps=10 format=3 uid="uid://b0a0a0a0a0a0a"]
 
 [ext_resource type="Script" path="res://scenes/free_fly_camera.gd" id="1_freefly"]
+[ext_resource type="PackedScene" path="res://src/car/car.tscn" id="2_car"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_horizon_color = Color(0.64, 0.66, 0.68, 1)
@@ -54,8 +55,11 @@ mesh = SubResource("BoxMesh_floor")
 material_override = SubResource("StandardMaterial3D_floor")
 
 [node name="OriginMarker" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 0.5, 0)
 mesh = SubResource("BoxMesh_marker")
+
+[node name="Car" parent="." instance=ExtResource("2_car")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
 
 [node name="FreeFlyCamera" type="Camera3D" parent="."]
 transform = Transform3D(0.866025, -0.25, 0.433013, 0, 0.866025, 0.5, -0.5, -0.433013, 0.75, 6, 4, 8)

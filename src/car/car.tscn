@@ -1,0 +1,39 @@
+[gd_scene format=3 uid="uid://b2carmain0000"]
+
+[ext_resource type="Script" path="res://src/car/car.gd" id="1_car"]
+[ext_resource type="Resource" path="res://src/car/tuning/default_tune.tres" id="2_tune"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_chassis"]
+size = Vector3(2, 1.2, 4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_chassis"]
+size = Vector3(2, 1.2, 4)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_chassis"]
+albedo_color = Color(0.78, 0.18, 0.18, 1)
+roughness = 0.4
+metallic = 0.2
+
+[node name="Car" type="RigidBody3D"]
+can_sleep = true
+script = ExtResource("1_car")
+tuning = ExtResource("2_tune")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
+mesh = SubResource("BoxMesh_chassis")
+material_override = SubResource("StandardMaterial3D_chassis")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("BoxShape3D_chassis")
+
+[node name="WheelFL" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.9, -0.5, -1.7)
+
+[node name="WheelFR" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.9, -0.5, -1.7)
+
+[node name="WheelRL" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.9, -0.5, 1.7)
+
+[node name="WheelRR" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.9, -0.5, 1.7)
