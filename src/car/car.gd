@@ -110,8 +110,12 @@ func _physics_process(delta: float) -> void:
 	_apply_arb(_wheel_rl, _wheel_rr, tuning.rear_arb_stiffness)
 	_apply_aero()
 
+func set_respawn(t: Transform3D) -> void:
+	# Phase 13: the track moves the reset point to the last validated checkpoint.
+	_spawn_transform = t
+
 func _reset_to_spawn() -> void:
-	# No checkpoints yet (Phase 13) — snap to the spawn pose and kill all motion.
+	# Snap to the current respawn pose (spawn, or last checkpoint) and kill all motion.
 	global_transform = _spawn_transform
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
