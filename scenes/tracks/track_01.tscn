@@ -61,7 +61,7 @@ script = ExtResource("1_track")
 car_path = NodePath("../Car")
 
 [node name="Car" parent="." instance=ExtResource("2_car")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 45, 1.5, 120)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 45, 1.26, 120)
 
 [node name="SkidMarks" type="MeshInstance3D" parent="."]
 script = ExtResource("7_skid")

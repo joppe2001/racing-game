@@ -90,7 +90,7 @@ tuning = ExtResource("2_tune")
 shape = SubResource("Shape_chassis")
 
 [node name="Body" type="Node3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.65, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.72, 0)
 
 [node name="Hull" type="MeshInstance3D" parent="Body"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.05, 0)
@@ -157,7 +157,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.9, -0.5, -1.7)
 script = ExtResource("3_wheel")
 
 [node name="WheelVisual" type="MeshInstance3D" parent="WheelFL"]
-transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.42, 0)
 mesh = SubResource("Mesh_tire")
 surface_material_override/0 = SubResource("Mat_tire")
 
@@ -170,7 +170,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.9, -0.5, -1.7)
 script = ExtResource("3_wheel")
 
 [node name="WheelVisual" type="MeshInstance3D" parent="WheelFR"]
-transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.42, 0)
 mesh = SubResource("Mesh_tire")
 surface_material_override/0 = SubResource("Mat_tire")
 
@@ -183,7 +183,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.9, -0.5, 1.7)
 script = ExtResource("3_wheel")
 
 [node name="WheelVisual" type="MeshInstance3D" parent="WheelRL"]
-transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.42, 0)
 mesh = SubResource("Mesh_tire")
 surface_material_override/0 = SubResource("Mat_tire")
 
@@ -196,7 +196,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.9, -0.5, 1.7)
 script = ExtResource("3_wheel")
 
 [node name="WheelVisual" type="MeshInstance3D" parent="WheelRR"]
-transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.42, 0)
 mesh = SubResource("Mesh_tire")
 surface_material_override/0 = SubResource("Mat_tire")
 
