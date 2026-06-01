@@ -7,6 +7,7 @@ extends Node3D
 @export var quit_speed_kmh: float = 260.0
 
 var _car: Car
+var _cam: Camera3D
 var _t: float = 0.0
 var _t_100: float = -1.0
 var _t_200: float = -1.0
@@ -14,8 +15,16 @@ var _peak_speed: float = 0.0
 
 func _ready() -> void:
 	_car = $Car as Car
+	_cam = get_node_or_null("ChaseCamera") as Camera3D
 	await get_tree().physics_frame  # let car _ready run + settle one tick
 	_car.set_inputs(1.0, 0.0)
+
+func _process(_delta: float) -> void:
+	if _cam == null or _car == null: return
+	var car_pos := _car.global_position
+	# Behind (+Z) and above; car forward = -Z so this is a chase-cam position.
+	_cam.global_position = car_pos + Vector3(0.0, 3.0, 8.0)
+	_cam.look_at(car_pos + Vector3(0.0, 1.0, 0.0), Vector3.UP)
 
 func _physics_process(delta: float) -> void:
 	_t += delta
