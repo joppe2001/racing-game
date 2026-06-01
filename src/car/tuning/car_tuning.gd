@@ -64,7 +64,7 @@ class_name CarTuning extends Resource
 # twitch; keyboard input is curved (desensitized center) then rate-smoothed; throttle
 # and brake release faster than they apply.
 @export var steer_max_angle_lowspeed_deg: float = 35.0
-@export var steer_max_angle_highspeed_deg: float = 20.0  # keep enough lock to rotate/countersteer at speed
+@export var steer_max_angle_highspeed_deg: float = 10.0  # gentle at speed (small input shouldn't wash out); drift/brake for tight turns
 @export var steer_speed_full_ease: float = 40.0  # m/s at which lock reaches the highspeed value
 @export var steer_curve_exponent: float = 1.6
 @export var steer_smoothing_rate: float = 8.0    # units/s the smoothed steer chases its target
