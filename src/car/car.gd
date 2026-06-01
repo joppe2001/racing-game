@@ -190,15 +190,20 @@ func _update_drivetrain(delta: float) -> void:
 		eng_torque = 0.0  # clutch out / torque interrupted during the shift
 	var axle_torque := eng_torque * ratio * tuning.final_drive * tuning.drivetrain_efficiency
 
-	var brake_per_wheel: float = _input_brake * tuning.brake_torque_max
+	# Brake bias front/rear (kept total torque ~constant). Rear-biased so the front keeps
+	# steering grip under braking → the car turns in / rotates instead of plowing straight.
+	var brake_force: float = _input_brake * tuning.brake_torque_max
+	var front_brake: float = brake_force * tuning.brake_bias_front * 2.0
+	var rear_brake: float = brake_force * (1.0 - tuning.brake_bias_front) * 2.0
 	var handbrake: float = _input_handbrake * tuning.handbrake_torque
 	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
 		w.drive_torque = 0.0
-		w.brake_torque = brake_per_wheel
 		w.wheel_inertia = tuning.wheel_inertia
+	_wheel_fl.brake_torque = front_brake
+	_wheel_fr.brake_torque = front_brake
 	# Handbrake locks the REAR only → rear loses grip → the back swings out (drift).
-	_wheel_rl.brake_torque += handbrake
-	_wheel_rr.brake_torque += handbrake
+	_wheel_rl.brake_torque = rear_brake + handbrake
+	_wheel_rr.brake_torque = rear_brake + handbrake
 	if pairs.is_empty():
 		return
 	# Engine + gearbox rotational inertia reflected to each driven wheel through the
