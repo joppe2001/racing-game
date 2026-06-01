@@ -20,12 +20,35 @@ class_name CarTuning extends Resource
 @export var front_arb_stiffness: float = 8000.0
 @export var rear_arb_stiffness: float = 5000.0
 
-# Tires / drivetrain (Phase 5; engine curve and transmission arrive in Phase 9)
+# Tires (Phase 5)
 @export var tire_model: TireModel
 @export var wheel_inertia: float = 1.2
-@export var engine_torque_const: float = 2400.0
 @export var brake_torque_max: float = 1000.0
 @export_enum("Front", "Rear", "All") var drive_axle: int = 1
+
+# Engine (Phase 9). Torque = throttle · peak_engine_torque_nm · curve(rpm/redline),
+# where the curve's x is normalized rpm (0..1) and y is the torque fraction (0..1).
+@export var engine_torque_curve: Curve
+@export var peak_engine_torque_nm: float = 420.0
+@export var idle_rpm: float = 900.0
+@export var redline_rpm: float = 7500.0
+@export var rev_limit_cut_time: float = 0.1  # fuel-cut duration on hitting redline (the "burble")
+@export var engine_inertia: float = 0.2  # kg·m²; reflected to driven wheels through gearing² (resists wheelspin)
+
+# Transmission (Phase 9). gear_ratios are the forward gears; gear 0 = neutral, -1 = reverse.
+@export var gear_ratios: PackedFloat32Array = PackedFloat32Array([3.5, 2.3, 1.7, 1.3, 1.0, 0.8])
+@export var reverse_ratio: float = 3.2
+@export var final_drive: float = 3.7
+@export var drivetrain_efficiency: float = 0.9
+@export var shift_time: float = 0.15           # torque interrupted this long per shift
+@export var automatic_transmission: bool = true
+@export var auto_upshift_rpm_frac: float = 0.9    # of redline
+@export var auto_downshift_rpm_frac: float = 0.3
+
+# Differential (Phase 9). LSD biases torque toward the slower (gripping) wheel.
+@export_enum("Open", "Locked", "LSD") var diff_type: int = 2
+@export var lsd_bias: float = 0.6              # 0 → open behaviour, 1 → fully locked split
+@export var lsd_torque_per_rad: float = 80.0   # N·m of bias per rad/s of wheel-speed difference
 
 # Steering & input feel (Phase 8). Front lock eases off with speed to kill high-speed
 # twitch; keyboard input is curved (desensitized center) then rate-smoothed; throttle

@@ -31,6 +31,10 @@ var _external_input_active: bool = false
 var _input: InputController
 var _spawn_transform: Transform3D  # restored by the reset_car action (Phase 13: checkpoints)
 
+var _engine: CarEngine
+var _transmission: Transmission
+var _differential: Differential
+
 func _ready() -> void:
 	assert(tuning != null, "Car: no CarTuning resource assigned")
 	mass = tuning.mass
@@ -51,6 +55,9 @@ func _ready() -> void:
 	_apply_wheel_tuning(_wheel_rr, false)
 
 	_input = InputController.new(tuning)
+	_engine = CarEngine.new(tuning)
+	_transmission = Transmission.new(tuning)
+	_differential = Differential.new(tuning)
 	_spawn_transform = global_transform
 
 	# Run after wheel children so ARB reads fresh compression each tick.
@@ -88,12 +95,17 @@ func _physics_process(delta: float) -> void:
 	if not _external_input_active:
 		if Input.is_action_just_pressed("reset_car"):
 			_reset_to_spawn()
+		if not tuning.automatic_transmission:
+			if Input.is_action_just_pressed("shift_up"):
+				_transmission.shift_up()
+			if Input.is_action_just_pressed("shift_down"):
+				_transmission.shift_down()
 		_input.update(delta)
 		_input_throttle = _input.throttle
 		_input_brake = _input.brake
 		_input_steer = _input.steer
 	_apply_steering()
-	_distribute_torques()
+	_update_drivetrain(delta)
 	_apply_arb(_wheel_fl, _wheel_fr, tuning.front_arb_stiffness)
 	_apply_arb(_wheel_rl, _wheel_rr, tuning.rear_arb_stiffness)
 	_apply_aero()
@@ -130,19 +142,71 @@ func _apply_steering() -> void:
 	_wheel_fl.rotation.y = angle
 	_wheel_fr.rotation.y = angle
 
-func _distribute_torques() -> void:
-	var total_drive: float = _input_throttle * tuning.engine_torque_const
+func _update_drivetrain(delta: float) -> void:
+	# Engine ⇄ wheels are coupled through the gearbox: wheel speed sets engine rpm,
+	# engine torque (geared up) drives the wheels. Order: read wheel speed → set rpm →
+	# let the transmission (auto) shift on that rpm → recompute ratio → apply torque.
+	var pairs := _driven_pairs()
+	var ratio := _transmission.ratio()
+	var wheel_rpm := _avg_driven_omega(pairs) * 60.0 / TAU
+	_engine.set_rpm(wheel_rpm * ratio * tuning.final_drive, ratio != 0.0, _input_throttle, delta)
+	# Auto-shift on a ROAD-SPEED-derived rpm (ideal no-slip wheel speed), not the engine
+	# rpm — otherwise launch wheelspin spikes the engine to redline and the box hunts.
+	var road_speed := linear_velocity.dot(-global_transform.basis.z)
+	var shift_rpm := absf(road_speed / tuning.wheel_radius * ratio * tuning.final_drive * 60.0 / TAU)
+	_transmission.update(delta, shift_rpm)
+	ratio = _transmission.ratio()
+
+	var eng_torque := _engine.torque(_input_throttle, delta)
+	if _transmission.is_shifting():
+		eng_torque = 0.0  # clutch out / torque interrupted during the shift
+	var axle_torque := eng_torque * ratio * tuning.final_drive * tuning.drivetrain_efficiency
+
 	var brake_per_wheel: float = _input_brake * tuning.brake_torque_max
-	var driven_count: int = 0
 	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
-		if w.is_driven:
-			driven_count += 1
-	var drive_per_wheel: float = 0.0
-	if driven_count > 0:
-		drive_per_wheel = total_drive / float(driven_count)
-	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
-		w.drive_torque = drive_per_wheel if w.is_driven else 0.0
+		w.drive_torque = 0.0
 		w.brake_torque = brake_per_wheel
+		w.wheel_inertia = tuning.wheel_inertia
+	if pairs.is_empty():
+		return
+	# Engine + gearbox rotational inertia reflected to each driven wheel through the
+	# gearing squared. In low gears this dwarfs the bare wheel inertia and is what keeps
+	# a full-throttle launch from instantly lighting up the tires.
+	var driven_count := pairs.size() * 2
+	var gearing := ratio * tuning.final_drive
+	var driven_inertia := tuning.wheel_inertia + tuning.engine_inertia * gearing * gearing / float(driven_count)
+	var per_axle := axle_torque / float(pairs.size())  # equal split across driven axles
+	for pair in pairs:
+		var left: Wheel = pair[0]
+		var right: Wheel = pair[1]
+		left.wheel_inertia = driven_inertia
+		right.wheel_inertia = driven_inertia
+		var s := _differential.split(per_axle, left._wheel_angular_velocity, right._wheel_angular_velocity)
+		left.drive_torque = s.x
+		right.drive_torque = s.y
+
+func _driven_pairs() -> Array:
+	var pairs: Array = []
+	if _wheel_fl.is_driven:
+		pairs.append([_wheel_fl, _wheel_fr])
+	if _wheel_rl.is_driven:
+		pairs.append([_wheel_rl, _wheel_rr])
+	return pairs
+
+func _avg_driven_omega(pairs: Array) -> float:
+	if pairs.is_empty():
+		return 0.0
+	var sum := 0.0
+	for pair in pairs:
+		sum += pair[0]._wheel_angular_velocity + pair[1]._wheel_angular_velocity
+	return sum / float(pairs.size() * 2)
+
+# Telemetry for testbenches / HUD (Phase 17).
+func engine_rpm() -> float:
+	return _engine.rpm
+
+func current_gear() -> int:
+	return _transmission.gear
 
 func _apply_arb(left: Wheel, right: Wheel, k: float) -> void:
 	if not (left._grounded and right._grounded):
