@@ -115,6 +115,27 @@ func _physics_process(delta: float) -> void:
 	_apply_arb(_wheel_rl, _wheel_rr, tuning.rear_arb_stiffness)
 	_apply_aero()
 	_apply_upright_assist()
+	_apply_stability_assist()
+
+func _apply_stability_assist() -> void:
+	# Arcade grip: steer the chassis toward its velocity (reduce sideslip) + damp yaw, so
+	# quick transitions stay planted. Fades out for big slides + handbrake → drift survives.
+	if tuning.stability_align <= 0.0:
+		return
+	var v := linear_velocity
+	v.y = 0.0
+	if v.length() < 4.0:
+		return
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		return
+	var slip := fwd.normalized().signed_angle_to(v.normalized(), Vector3.UP)  # heading→velocity
+	var fade := clampf(1.0 - rad_to_deg(absf(slip)) / tuning.stability_fade_slip_deg, 0.0, 1.0)
+	if _input_handbrake > 0.1:
+		fade = 0.0
+	var torque := slip * tuning.stability_align - angular_velocity.y * tuning.stability_yaw_damp
+	apply_torque(Vector3.UP * torque * mass * fade)
 
 func _apply_upright_assist() -> void:
 	# Right the chassis once it tilts past the threshold (arcade anti-rollover). Corrects

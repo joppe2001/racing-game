@@ -27,6 +27,14 @@ class_name CarTuning extends Resource
 @export var upright_strength: float = 10.0
 @export var upright_damping: float = 3.0
 
+# Arcade stability assist (Phase 14): steers the car toward its own velocity + damps yaw
+# wobble, so quick left-right transitions stay planted instead of building into a slide.
+# Fades out past stability_fade_slip_deg of sideslip and under handbrake, so deliberate
+# drifts still work. Set stability_align = 0 for pure physics (simulator feel).
+@export var stability_align: float = 7.0
+@export var stability_yaw_damp: float = 2.5
+@export var stability_fade_slip_deg: float = 32.0
+
 # Tires (Phase 5)
 @export var tire_model: TireModel
 @export var wheel_inertia: float = 1.2
