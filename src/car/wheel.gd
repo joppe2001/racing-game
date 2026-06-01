@@ -27,6 +27,7 @@ const MIN_VEL_FOR_SLIP := 1.0  # plan task 5: min-velocity clamp avoids /0 in sl
 @export var tire_model: TireModel
 @export var is_driven: bool = false
 @export var rolling_resistance: float = 0.015  # Crr, set per-wheel by car.gd (Phase 7)
+var lat_grip_scale: float = 1.0  # per-axle lateral grip bias (rear < 1 → drift, set by car.gd)
 var drive_torque: float = 0.0
 var brake_torque: float = 0.0
 var wheel_inertia: float = 1.2
@@ -132,10 +133,10 @@ func _physics_process(delta: float) -> void:
 		fx = tire_model.longitudinal_force(_slip_ratio, normal_load)
 		fy = tire_model.lateral_force(_slip_angle, normal_load)
 		var scale := tire_model.friction_scale(fx, fy, normal_load)
-		# grip_mult shrinks the whole force vector; the ellipse ratio is unchanged since
-		# both axes scale equally, so it applies cleanly after clipping.
+		# grip_mult (surface) shrinks the whole vector; lat_grip_scale biases only lateral
+		# grip per axle (rear < 1 → the back steps out → drift).
 		fx *= scale * grip_mult
-		fy *= scale * grip_mult
+		fy *= scale * grip_mult * lat_grip_scale
 	_long_force = fx
 	_lat_force = fy
 

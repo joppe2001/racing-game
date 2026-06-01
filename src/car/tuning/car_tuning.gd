@@ -31,6 +31,8 @@ class_name CarTuning extends Resource
 @export var tire_model: TireModel
 @export var wheel_inertia: float = 1.2
 @export var brake_torque_max: float = 1000.0
+@export var handbrake_torque: float = 4000.0      # rear-only lock for drift initiation
+@export var rear_grip_balance: float = 0.9        # rear lateral grip ×mult (<1 = oversteer/drift bias)
 @export_enum("Front", "Rear", "All") var drive_axle: int = 1
 
 # Engine (Phase 9). Torque = throttle · peak_engine_torque_nm · curve(rpm/redline),
@@ -61,7 +63,7 @@ class_name CarTuning extends Resource
 # twitch; keyboard input is curved (desensitized center) then rate-smoothed; throttle
 # and brake release faster than they apply.
 @export var steer_max_angle_lowspeed_deg: float = 35.0
-@export var steer_max_angle_highspeed_deg: float = 12.0
+@export var steer_max_angle_highspeed_deg: float = 20.0  # keep enough lock to rotate/countersteer at speed
 @export var steer_speed_full_ease: float = 40.0  # m/s at which lock reaches the highspeed value
 @export var steer_curve_exponent: float = 1.6
 @export var steer_smoothing_rate: float = 8.0    # units/s the smoothed steer chases its target

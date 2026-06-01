@@ -26,6 +26,7 @@ var _wheel_rr: Wheel
 var _input_throttle: float = 0.0
 var _input_brake: float = 0.0
 var _input_steer: float = 0.0  # +1 = full left, -1 = full right
+var _input_handbrake: float = 0.0
 var _external_input_active: bool = false
 
 var _input: InputController
@@ -70,6 +71,7 @@ func _apply_wheel_tuning(w: Wheel, is_front: bool) -> void:
 	w.wheel_inertia = tuning.wheel_inertia
 	w.tire_model = tuning.tire_model
 	w.rolling_resistance = tuning.rolling_resistance
+	w.lat_grip_scale = 1.0 if is_front else tuning.rear_grip_balance
 	if is_front:
 		w.stiffness = tuning.front_stiffness
 		w.damping = tuning.front_damping
@@ -79,17 +81,19 @@ func _apply_wheel_tuning(w: Wheel, is_front: bool) -> void:
 		w.damping = tuning.rear_damping
 		w.is_driven = tuning.drive_axle == DRIVE_AXLE_REAR or tuning.drive_axle == DRIVE_AXLE_ALL
 
-func set_inputs(throttle: float, brake: float, steer: float = 0.0) -> void:
+func set_inputs(throttle: float, brake: float, steer: float = 0.0, handbrake: float = 0.0) -> void:
 	_external_input_active = true
 	_input_throttle = clampf(throttle, 0.0, 1.0)
 	_input_brake = clampf(brake, 0.0, 1.0)
 	_input_steer = clampf(steer, -1.0, 1.0)
+	_input_handbrake = clampf(handbrake, 0.0, 1.0)
 
 func clear_inputs() -> void:
 	_external_input_active = false
 	_input_throttle = 0.0
 	_input_brake = 0.0
 	_input_steer = 0.0
+	_input_handbrake = 0.0
 
 func _physics_process(delta: float) -> void:
 	if not _external_input_active:
@@ -104,6 +108,7 @@ func _physics_process(delta: float) -> void:
 		_input_throttle = _input.throttle
 		_input_brake = _input.brake
 		_input_steer = _input.steer
+		_input_handbrake = Input.get_action_strength("handbrake")
 	_apply_steering()
 	_update_drivetrain(delta)
 	_apply_arb(_wheel_fl, _wheel_fr, tuning.front_arb_stiffness)
@@ -186,10 +191,14 @@ func _update_drivetrain(delta: float) -> void:
 	var axle_torque := eng_torque * ratio * tuning.final_drive * tuning.drivetrain_efficiency
 
 	var brake_per_wheel: float = _input_brake * tuning.brake_torque_max
+	var handbrake: float = _input_handbrake * tuning.handbrake_torque
 	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
 		w.drive_torque = 0.0
 		w.brake_torque = brake_per_wheel
 		w.wheel_inertia = tuning.wheel_inertia
+	# Handbrake locks the REAR only → rear loses grip → the back swings out (drift).
+	_wheel_rl.brake_torque += handbrake
+	_wheel_rr.brake_torque += handbrake
 	if pairs.is_empty():
 		return
 	# Engine + gearbox rotational inertia reflected to each driven wheel through the
