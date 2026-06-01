@@ -1,0 +1,15 @@
+# Godot 4+ generated files
+.godot/
+.import/
+
+# Imported translations (built from CSVs)
+*.translation
+
+# System
+.DS_Store
+Thumbs.db
+
+# Exports
+/builds/
+/exports/
+export_presets.cfg
