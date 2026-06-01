@@ -1,43 +1,155 @@
-[gd_scene load_steps=10 format=3 uid="uid://b2carmain0000"]
+[gd_scene load_steps=24 format=3 uid="uid://b2carmain0000"]
 
 [ext_resource type="Script" path="res://src/car/car.gd" id="1_car"]
 [ext_resource type="Resource" path="res://src/car/tuning/default_tune.tres" id="2_tune"]
 [ext_resource type="Script" path="res://src/car/wheel.gd" id="3_wheel"]
 [ext_resource type="Script" path="res://src/audio/car_audio.gd" id="4_audio"]
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_chassis"]
+[sub_resource type="BoxShape3D" id="Shape_chassis"]
 size = Vector3(2, 1.2, 4)
 
-[sub_resource type="BoxMesh" id="BoxMesh_chassis"]
-size = Vector3(2, 1.2, 4)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_chassis"]
+[sub_resource type="StandardMaterial3D" id="Mat_body"]
 albedo_color = Color(0.78, 0.18, 0.18, 1)
-roughness = 0.4
-metallic = 0.2
+metallic = 0.35
+roughness = 0.32
 
-[sub_resource type="CylinderMesh" id="CylinderMesh_wheel"]
+[sub_resource type="StandardMaterial3D" id="Mat_glass"]
+albedo_color = Color(0.06, 0.07, 0.1, 1)
+metallic = 0.5
+roughness = 0.08
+
+[sub_resource type="StandardMaterial3D" id="Mat_trim"]
+albedo_color = Color(0.05, 0.05, 0.05, 1)
+roughness = 0.6
+
+[sub_resource type="StandardMaterial3D" id="Mat_tire"]
+albedo_color = Color(0.07, 0.07, 0.07, 1)
+roughness = 0.8
+
+[sub_resource type="StandardMaterial3D" id="Mat_rim"]
+albedo_color = Color(0.62, 0.64, 0.68, 1)
+metallic = 0.9
+roughness = 0.25
+
+[sub_resource type="StandardMaterial3D" id="Mat_head"]
+albedo_color = Color(0.9, 0.92, 0.8, 1)
+emission_enabled = true
+emission = Color(1, 0.96, 0.8, 1)
+emission_energy_multiplier = 2.5
+
+[sub_resource type="StandardMaterial3D" id="Mat_tail"]
+albedo_color = Color(0.6, 0.05, 0.05, 1)
+emission_enabled = true
+emission = Color(1, 0.08, 0.08, 1)
+emission_energy_multiplier = 2.0
+
+[sub_resource type="BoxMesh" id="Mesh_hull"]
+size = Vector3(1.85, 0.5, 3.9)
+
+[sub_resource type="BoxMesh" id="Mesh_cabin"]
+size = Vector3(1.55, 0.5, 1.7)
+
+[sub_resource type="BoxMesh" id="Mesh_roof"]
+size = Vector3(1.45, 0.12, 1.5)
+
+[sub_resource type="BoxMesh" id="Mesh_splitter"]
+size = Vector3(1.85, 0.12, 0.4)
+
+[sub_resource type="BoxMesh" id="Mesh_wing"]
+size = Vector3(1.7, 0.08, 0.45)
+
+[sub_resource type="BoxMesh" id="Mesh_upright"]
+size = Vector3(0.1, 0.3, 0.12)
+
+[sub_resource type="BoxMesh" id="Mesh_head"]
+size = Vector3(0.32, 0.16, 0.12)
+
+[sub_resource type="BoxMesh" id="Mesh_tail"]
+size = Vector3(0.45, 0.14, 0.1)
+
+[sub_resource type="CylinderMesh" id="Mesh_tire"]
 top_radius = 0.34
 bottom_radius = 0.34
 height = 0.25
 radial_segments = 24
 rings = 1
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wheel"]
-albedo_color = Color(0.08, 0.08, 0.08, 1)
-roughness = 0.7
+[sub_resource type="CylinderMesh" id="Mesh_rim"]
+top_radius = 0.2
+bottom_radius = 0.2
+height = 0.27
+radial_segments = 16
+rings = 1
 
 [node name="Car" type="RigidBody3D"]
 can_sleep = true
 script = ExtResource("1_car")
 tuning = ExtResource("2_tune")
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
-mesh = SubResource("BoxMesh_chassis")
-material_override = SubResource("StandardMaterial3D_chassis")
-
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
-shape = SubResource("BoxShape3D_chassis")
+shape = SubResource("Shape_chassis")
+
+[node name="Body" type="Node3D" parent="."]
+
+[node name="Hull" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.05, 0)
+mesh = SubResource("Mesh_hull")
+surface_material_override/0 = SubResource("Mat_body")
+
+[node name="Cabin" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.38, 0.2)
+mesh = SubResource("Mesh_cabin")
+surface_material_override/0 = SubResource("Mat_glass")
+
+[node name="Roof" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0.25)
+mesh = SubResource("Mesh_roof")
+surface_material_override/0 = SubResource("Mat_body")
+
+[node name="Splitter" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.28, -1.9)
+mesh = SubResource("Mesh_splitter")
+surface_material_override/0 = SubResource("Mat_trim")
+
+[node name="Diffuser" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.28, 1.9)
+mesh = SubResource("Mesh_splitter")
+surface_material_override/0 = SubResource("Mat_trim")
+
+[node name="Wing" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 2)
+mesh = SubResource("Mesh_wing")
+surface_material_override/0 = SubResource("Mat_trim")
+
+[node name="WingL" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.7, 0.28, 1.95)
+mesh = SubResource("Mesh_upright")
+surface_material_override/0 = SubResource("Mat_trim")
+
+[node name="WingR" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.7, 0.28, 1.95)
+mesh = SubResource("Mesh_upright")
+surface_material_override/0 = SubResource("Mat_trim")
+
+[node name="HeadL" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.55, -0.02, -1.97)
+mesh = SubResource("Mesh_head")
+surface_material_override/0 = SubResource("Mat_head")
+
+[node name="HeadR" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, -0.02, -1.97)
+mesh = SubResource("Mesh_head")
+surface_material_override/0 = SubResource("Mat_head")
+
+[node name="TailL" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 0.05, 1.97)
+mesh = SubResource("Mesh_tail")
+surface_material_override/0 = SubResource("Mat_tail")
+
+[node name="TailR" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.05, 1.97)
+mesh = SubResource("Mesh_tail")
+surface_material_override/0 = SubResource("Mat_tail")
 
 [node name="WheelFL" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.9, -0.5, -1.7)
@@ -45,8 +157,12 @@ script = ExtResource("3_wheel")
 
 [node name="WheelVisual" type="MeshInstance3D" parent="WheelFL"]
 transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
-mesh = SubResource("CylinderMesh_wheel")
-material_override = SubResource("StandardMaterial3D_wheel")
+mesh = SubResource("Mesh_tire")
+surface_material_override/0 = SubResource("Mat_tire")
+
+[node name="Rim" type="MeshInstance3D" parent="WheelFL/WheelVisual"]
+mesh = SubResource("Mesh_rim")
+surface_material_override/0 = SubResource("Mat_rim")
 
 [node name="WheelFR" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.9, -0.5, -1.7)
@@ -54,8 +170,12 @@ script = ExtResource("3_wheel")
 
 [node name="WheelVisual" type="MeshInstance3D" parent="WheelFR"]
 transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
-mesh = SubResource("CylinderMesh_wheel")
-material_override = SubResource("StandardMaterial3D_wheel")
+mesh = SubResource("Mesh_tire")
+surface_material_override/0 = SubResource("Mat_tire")
+
+[node name="Rim" type="MeshInstance3D" parent="WheelFR/WheelVisual"]
+mesh = SubResource("Mesh_rim")
+surface_material_override/0 = SubResource("Mat_rim")
 
 [node name="WheelRL" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.9, -0.5, 1.7)
@@ -63,8 +183,12 @@ script = ExtResource("3_wheel")
 
 [node name="WheelVisual" type="MeshInstance3D" parent="WheelRL"]
 transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
-mesh = SubResource("CylinderMesh_wheel")
-material_override = SubResource("StandardMaterial3D_wheel")
+mesh = SubResource("Mesh_tire")
+surface_material_override/0 = SubResource("Mat_tire")
+
+[node name="Rim" type="MeshInstance3D" parent="WheelRL/WheelVisual"]
+mesh = SubResource("Mesh_rim")
+surface_material_override/0 = SubResource("Mat_rim")
 
 [node name="WheelRR" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.9, -0.5, 1.7)
@@ -72,8 +196,12 @@ script = ExtResource("3_wheel")
 
 [node name="WheelVisual" type="MeshInstance3D" parent="WheelRR"]
 transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
-mesh = SubResource("CylinderMesh_wheel")
-material_override = SubResource("StandardMaterial3D_wheel")
+mesh = SubResource("Mesh_tire")
+surface_material_override/0 = SubResource("Mat_tire")
+
+[node name="Rim" type="MeshInstance3D" parent="WheelRR/WheelVisual"]
+mesh = SubResource("Mesh_rim")
+surface_material_override/0 = SubResource("Mat_rim")
 
 [node name="CarAudio" type="Node3D" parent="."]
 script = ExtResource("4_audio")
