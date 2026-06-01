@@ -1,29 +1,8 @@
-[gd_resource type="Resource" script_class="CarTuning" load_steps=3 format=3 uid="uid://cuqljilmsthhj"]
+[gd_resource type="Resource" script_class="CarTuning" format=3 uid="uid://cuqljilmsthhj"]
 
-[ext_resource type="Script" path="res://src/car/tuning/car_tuning.gd" id="1_cartuning"]
-[ext_resource type="Resource" path="res://src/car/tuning/default_tire.tres" id="2_tire"]
+[ext_resource type="Script" uid="uid://yqrblycicvut" path="res://src/car/tuning/car_tuning.gd" id="1_cartuning"]
+[ext_resource type="Resource" uid="uid://yytxgod8mlpr" path="res://src/car/tuning/default_tire.tres" id="2_tire"]
 
 [resource]
 script = ExtResource("1_cartuning")
-mass = 1300.0
-com_offset = Vector3(0, -0.3, -0.1)
-inertia_tensor_scale = Vector3(1, 1.2, 0.8)
-chassis_size = Vector3(2, 1.2, 4)
-wheel_radius = 0.34
-rest_length = 0.5
-max_length = 0.7
-front_stiffness = 35000.0
-rear_stiffness = 42000.0
-front_damping = 4500.0
-rear_damping = 5400.0
-front_arb_stiffness = 8000.0
-rear_arb_stiffness = 5000.0
 tire_model = ExtResource("2_tire")
-wheel_inertia = 1.2
-engine_torque_const = 2400.0
-brake_torque_max = 1000.0
-drive_axle = 1
-steer_max_angle_deg = 35.0
-drag_area_cd = 0.8
-downforce_area_cl = 0.3
-rolling_resistance = 0.015
