@@ -167,9 +167,9 @@ func _oriented(forward: Vector3, origin: Vector3) -> Transform3D:
 
 func _make_resources() -> void:
 	_seg_shape = BoxShape3D.new()
-	_seg_shape.size = Vector3(road_width, 0.2, segment_spacing * 1.2)
+	_seg_shape.size = Vector3(road_width, 0.2, segment_spacing * 1.2)  # collision overlaps (no raycast gaps)
 	_seg_mesh = BoxMesh.new()
-	_seg_mesh.size = _seg_shape.size
+	_seg_mesh.size = Vector3(road_width, 0.2, segment_spacing)  # visual abuts (avoids coplanar z-fighting)
 	_asphalt_mat = StandardMaterial3D.new()
 	_asphalt_mat.albedo_color = Color(0.32, 0.34, 0.36, 1.0)
 	_asphalt_mat.roughness = 0.95

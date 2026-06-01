@@ -70,5 +70,5 @@ class_name CarTuning extends Resource
 
 # Aerodynamics & rolling resistance (Phase 7). Air density ρ is a constant in car.gd.
 @export var drag_area_cd: float = 0.8       # Cd·A (m²); F_drag = 0.5·ρ·CdA·|v|·v
-@export var downforce_area_cl: float = 0.3  # Cl·A (m²); F_down = 0.5·ρ·ClA·v² (downward)
+@export var downforce_area_cl: float = 1.8  # Cl·A (m²); F_down = 0.5·ρ·ClA·v² — arcade-cheated for a planted high-speed feel
 @export var rolling_resistance: float = 0.015  # Crr; F_rr = Crr·normal_load per wheel
