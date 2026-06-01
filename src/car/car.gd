@@ -1,8 +1,12 @@
 class_name Car extends RigidBody3D
 
-# Phase 4 stub: chassis + per-axle wheel tuning + anti-roll bars.
-# Tire forces (drive, brake, lateral) arrive in Phase 5+.
+# Phase 5: chassis + per-axle wheel tuning + anti-roll bars + drive/brake torque.
+# Lateral tire forces, steering, engine RPM curve, transmission arrive in Phase 6+.
 # Forward = -Z. All numerics flow from the assigned CarTuning resource.
+
+const DRIVE_AXLE_FRONT := 0
+const DRIVE_AXLE_REAR := 1
+const DRIVE_AXLE_ALL := 2
 
 @export var tuning: CarTuning
 
@@ -11,6 +15,10 @@ var _wheel_fr: Wheel
 var _wheel_rl: Wheel
 var _wheel_rr: Wheel
 
+var _input_throttle: float = 0.0
+var _input_brake: float = 0.0
+var _external_input_active: bool = false
+
 func _ready() -> void:
 	assert(tuning != null, "Car: no CarTuning resource assigned")
 	mass = tuning.mass
@@ -18,7 +26,7 @@ func _ready() -> void:
 	center_of_mass = tuning.com_offset
 	linear_damp = 0.0
 	angular_damp = 0.0
-	can_sleep = true
+	can_sleep = false  # tire integration runs constantly; sleep would freeze ω state
 	inertia = _compute_box_inertia(tuning.chassis_size, tuning.mass) * tuning.inertia_tensor_scale
 
 	_wheel_fl = $WheelFL as Wheel
@@ -37,16 +45,48 @@ func _apply_wheel_tuning(w: Wheel, is_front: bool) -> void:
 	w.wheel_radius = tuning.wheel_radius
 	w.rest_length = tuning.rest_length
 	w.max_length = tuning.max_length
+	w.wheel_inertia = tuning.wheel_inertia
+	w.tire_model = tuning.tire_model
 	if is_front:
 		w.stiffness = tuning.front_stiffness
 		w.damping = tuning.front_damping
+		w.is_driven = tuning.drive_axle == DRIVE_AXLE_FRONT or tuning.drive_axle == DRIVE_AXLE_ALL
 	else:
 		w.stiffness = tuning.rear_stiffness
 		w.damping = tuning.rear_damping
+		w.is_driven = tuning.drive_axle == DRIVE_AXLE_REAR or tuning.drive_axle == DRIVE_AXLE_ALL
+
+func set_inputs(throttle: float, brake: float) -> void:
+	_external_input_active = true
+	_input_throttle = clampf(throttle, 0.0, 1.0)
+	_input_brake = clampf(brake, 0.0, 1.0)
+
+func clear_inputs() -> void:
+	_external_input_active = false
+	_input_throttle = 0.0
+	_input_brake = 0.0
 
 func _physics_process(_delta: float) -> void:
+	if not _external_input_active:
+		_input_throttle = Input.get_action_strength("throttle")
+		_input_brake = Input.get_action_strength("brake")
+	_distribute_torques()
 	_apply_arb(_wheel_fl, _wheel_fr, tuning.front_arb_stiffness)
 	_apply_arb(_wheel_rl, _wheel_rr, tuning.rear_arb_stiffness)
+
+func _distribute_torques() -> void:
+	var total_drive: float = _input_throttle * tuning.engine_torque_const
+	var brake_per_wheel: float = _input_brake * tuning.brake_torque_max
+	var driven_count: int = 0
+	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
+		if w.is_driven:
+			driven_count += 1
+	var drive_per_wheel: float = 0.0
+	if driven_count > 0:
+		drive_per_wheel = total_drive / float(driven_count)
+	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
+		w.drive_torque = drive_per_wheel if w.is_driven else 0.0
+		w.brake_torque = brake_per_wheel
 
 func _apply_arb(left: Wheel, right: Wheel, k: float) -> void:
 	if not (left._grounded and right._grounded):

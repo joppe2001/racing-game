@@ -9,7 +9,7 @@ class_name CarTuning extends Resource
 @export var inertia_tensor_scale: Vector3 = Vector3(1.0, 1.2, 0.8)
 @export var chassis_size: Vector3 = Vector3(2.0, 1.2, 4.0)
 
-# Suspension (Phase 3-4). Per-axle stiffness/damping; shared geometry.
+# Suspension (Phase 3-4)
 @export var wheel_radius: float = 0.34
 @export var rest_length: float = 0.5
 @export var max_length: float = 0.7
@@ -17,7 +17,12 @@ class_name CarTuning extends Resource
 @export var rear_stiffness: float = 42000.0
 @export var front_damping: float = 4500.0
 @export var rear_damping: float = 5400.0
-
-# Anti-roll bars (Phase 4). Front stiffer → understeer bias.
 @export var front_arb_stiffness: float = 8000.0
 @export var rear_arb_stiffness: float = 5000.0
+
+# Tires / drivetrain (Phase 5; engine curve and transmission arrive in Phase 9)
+@export var tire_model: TireModel
+@export var wheel_inertia: float = 1.2
+@export var engine_torque_const: float = 2400.0
+@export var brake_torque_max: float = 1000.0
+@export_enum("Front", "Rear", "All") var drive_axle: int = 1
