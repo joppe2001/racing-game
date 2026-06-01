@@ -1,0 +1,36 @@
+class_name SurfaceType extends RefCounted
+
+# Phase 10: ground surfaces and their grip / rolling-resistance multipliers.
+# Tag a StaticBody with metadata "surface" = one of these Type values; wheel.gd reads it
+# off the raycast collider and scales tire force + rolling resistance accordingly.
+# Untagged ground defaults to ASPHALT, so existing scenes keep full grip.
+
+enum Type { ASPHALT, DIRT, GRASS, ICE }
+
+const GRIP_MULT := {
+	Type.ASPHALT: 1.0,
+	Type.DIRT: 0.65,
+	Type.GRASS: 0.45,
+	Type.ICE: 0.15,
+}
+
+const ROLL_RESIST_MULT := {
+	Type.ASPHALT: 1.0,
+	Type.DIRT: 1.8,
+	Type.GRASS: 2.5,
+	Type.ICE: 0.8,
+}
+
+const META_KEY := "surface"
+
+static func grip(t: int) -> float:
+	return GRIP_MULT.get(t, 1.0)
+
+static func roll_resist(t: int) -> float:
+	return ROLL_RESIST_MULT.get(t, 1.0)
+
+# Read the surface tag off a raycast collider (the StaticBody). Untagged → ASPHALT.
+static func from_collider(collider: Object) -> int:
+	if collider != null and collider.has_meta(META_KEY):
+		return int(collider.get_meta(META_KEY))
+	return Type.ASPHALT

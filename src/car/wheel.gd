@@ -10,6 +10,9 @@ class_name Wheel extends Node3D
 #          global_transform — the wheel itself stays steering-agnostic.
 # Phase 7: per-wheel rolling resistance (Crr·normal_load) folded into the forward
 #          force, outside the friction ellipse. Drag + downforce live on the chassis.
+# Phase 10: the raycast collider's "surface" metadata scales grip (fx/fy + spin
+#           stiffness) and rolling resistance per wheel, so two wheels on different
+#           ground pull differently and the car yaws off-road.
 
 const MIN_VEL_FOR_SLIP := 1.0  # plan task 5: min-velocity clamp avoids /0 in slip math
 
@@ -42,6 +45,7 @@ var _slip_ratio: float = 0.0
 var _slip_angle: float = 0.0
 var _long_force: float = 0.0
 var _lat_force: float = 0.0
+var _surface_type: int = SurfaceType.Type.ASPHALT  # cached for audio (Phase 12)
 
 func _ready() -> void:
 	var parent := get_parent()
@@ -83,6 +87,11 @@ func _physics_process(delta: float) -> void:
 	var compression := rest_length - current_length
 	_suspension_compression = compression
 
+	# Surface under the wheel scales grip and rolling resistance (untagged → asphalt).
+	_surface_type = SurfaceType.from_collider(hit.get("collider"))
+	var grip_mult := SurfaceType.grip(_surface_type)
+	var roll_mult := SurfaceType.roll_resist(_surface_type)
+
 	var com_world := _body.global_transform * _body.center_of_mass
 	var v_anchor := _body.linear_velocity + _body.angular_velocity.cross(origin - com_world)
 	var compression_velocity := -v_anchor.dot(up)
@@ -123,15 +132,17 @@ func _physics_process(delta: float) -> void:
 		fx = tire_model.longitudinal_force(_slip_ratio, normal_load)
 		fy = tire_model.lateral_force(_slip_angle, normal_load)
 		var scale := tire_model.friction_scale(fx, fy, normal_load)
-		fx *= scale
-		fy *= scale
+		# grip_mult shrinks the whole force vector; the ellipse ratio is unchanged since
+		# both axes scale equally, so it applies cleanly after clipping.
+		fx *= scale * grip_mult
+		fy *= scale * grip_mult
 	_long_force = fx
 	_lat_force = fy
 
 	# Rolling resistance: tire-hysteresis loss opposing the roll direction, ∝ normal
 	# load. Ramped to zero below MIN_VEL_FOR_SLIP so it can't reverse the car at rest.
 	# Kept outside the friction ellipse — it's a loss, not grip-limited tire force.
-	var rr_force: float = -rolling_resistance * normal_load * clampf(long_velocity / MIN_VEL_FOR_SLIP, -1.0, 1.0)
+	var rr_force: float = -rolling_resistance * roll_mult * normal_load * clampf(long_velocity / MIN_VEL_FOR_SLIP, -1.0, 1.0)
 
 	# fy > 0 means sliding toward +right, so the restoring force points along -right.
 	var tire_force := forward * (fx + rr_force) - right * fy
@@ -143,7 +154,7 @@ func _physics_process(delta: float) -> void:
 	# ≥0 so the past-peak wheelspin region stays plain (genuine positive feedback).
 	var dfx_dslip: float = 0.0
 	if tire_model != null:
-		dfx_dslip = maxf(0.0, tire_model.longitudinal_slope(_slip_ratio, normal_load))
+		dfx_dslip = maxf(0.0, tire_model.longitudinal_slope(_slip_ratio, normal_load)) * grip_mult
 	var spin_stiffness := wheel_radius * wheel_radius * dfx_dslip / long_denom
 	_integrate_wheel_spin(delta, -fx * wheel_radius, spin_stiffness)
 
