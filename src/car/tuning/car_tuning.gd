@@ -27,13 +27,12 @@ class_name CarTuning extends Resource
 @export var upright_strength: float = 10.0
 @export var upright_damping: float = 3.0
 
-# Arcade stability assist (Phase 14): steers the car toward its own velocity + damps yaw
-# wobble, so quick left-right transitions stay planted instead of building into a slide.
-# Fades out past stability_fade_slip_deg of sideslip and under handbrake, so deliberate
-# drifts still work. Set stability_align = 0 for pure physics (simulator feel).
-@export var stability_align: float = 7.0
-@export var stability_yaw_damp: float = 2.5
-@export var stability_fade_slip_deg: float = 32.0
+# Arcade stability assist (Phase 14): nudges the actual yaw rate toward the rate the
+# steering is asking for (bicycle model). This AIDS turn-in (kills understeer) and DAMPS
+# over-rotation (slides / weave wobble) — without fighting the turn you commanded, which is
+# the trap the old steer-toward-velocity version fell into. Off under handbrake so drift is
+# unrestrained. Set stability_assist = 0 for pure physics (simulator feel).
+@export var stability_assist: float = 4.0
 
 # Tires (Phase 5)
 @export var tire_model: TireModel

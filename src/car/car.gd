@@ -118,24 +118,21 @@ func _physics_process(delta: float) -> void:
 	_apply_stability_assist()
 
 func _apply_stability_assist() -> void:
-	# Arcade grip: steer the chassis toward its velocity (reduce sideslip) + damp yaw, so
-	# quick transitions stay planted. Fades out for big slides + handbrake → drift survives.
-	if tuning.stability_align <= 0.0:
-		return
-	var v := linear_velocity
-	v.y = 0.0
-	if v.length() < 4.0:
+	# Yaw-rate assist: nudge the actual yaw rate toward the rate the steering is asking for
+	# (bicycle model: yaw = v·tan(δ)/wheelbase). If the car is under-rotating (understeer) it
+	# adds yaw to help turn-in; if it's over-rotating (slide / weave wobble) it damps it.
+	# Either way it never fights the commanded turn. Disabled under handbrake → drift is free.
+	if tuning.stability_assist <= 0.0 or _input_handbrake > 0.1:
 		return
 	var fwd := -global_transform.basis.z
-	fwd.y = 0.0
-	if fwd.length() < 0.01:
+	var fwd_speed := linear_velocity.dot(fwd)
+	if absf(fwd_speed) < 3.0:
 		return
-	var slip := fwd.normalized().signed_angle_to(v.normalized(), Vector3.UP)  # heading→velocity
-	var fade := clampf(1.0 - rad_to_deg(absf(slip)) / tuning.stability_fade_slip_deg, 0.0, 1.0)
-	if _input_handbrake > 0.1:
-		fade = 0.0
-	var torque := slip * tuning.stability_align - angular_velocity.y * tuning.stability_yaw_damp
-	apply_torque(Vector3.UP * torque * mass * fade)
+	var steer_angle := InputController.steer_angle_rad(_input_steer, linear_velocity.length(), tuning)
+	var wheelbase: float = absf(_wheel_fl.position.z - _wheel_rl.position.z)
+	var desired_yaw := fwd_speed * tan(steer_angle) / wheelbase
+	var excess := angular_velocity.y - desired_yaw
+	apply_torque(Vector3.UP * (-excess * tuning.stability_assist) * mass)
 
 func _apply_upright_assist() -> void:
 	# Right the chassis once it tilts past the threshold (arcade anti-rollover). Corrects
