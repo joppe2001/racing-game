@@ -6,6 +6,8 @@ class_name Car extends RigidBody3D
 #          and speed-sensitive/smoothed steering arrive in Phase 8+.
 # Phase 7: chassis aero — quadratic drag (bounds top speed) + downforce (compresses
 #          suspension for high-speed grip). Rolling resistance lives per-wheel.
+# Phase 8: live input runs through InputController (curve + smoothing + ramps), front
+#          lock is speed-sensitive, and reset_car snaps the car back to spawn.
 # Forward = -Z. Positive steer = left. All numerics flow from the CarTuning resource.
 
 const DRIVE_AXLE_FRONT := 0
@@ -26,6 +28,9 @@ var _input_brake: float = 0.0
 var _input_steer: float = 0.0  # +1 = full left, -1 = full right
 var _external_input_active: bool = false
 
+var _input: InputController
+var _spawn_transform: Transform3D  # restored by the reset_car action (Phase 13: checkpoints)
+
 func _ready() -> void:
 	assert(tuning != null, "Car: no CarTuning resource assigned")
 	mass = tuning.mass
@@ -44,6 +49,9 @@ func _ready() -> void:
 	_apply_wheel_tuning(_wheel_fr, true)
 	_apply_wheel_tuning(_wheel_rl, false)
 	_apply_wheel_tuning(_wheel_rr, false)
+
+	_input = InputController.new(tuning)
+	_spawn_transform = global_transform
 
 	# Run after wheel children so ARB reads fresh compression each tick.
 	process_priority = 10
@@ -76,16 +84,27 @@ func clear_inputs() -> void:
 	_input_brake = 0.0
 	_input_steer = 0.0
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if not _external_input_active:
-		_input_throttle = Input.get_action_strength("throttle")
-		_input_brake = Input.get_action_strength("brake")
-		_input_steer = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
+		if Input.is_action_just_pressed("reset_car"):
+			_reset_to_spawn()
+		_input.update(delta)
+		_input_throttle = _input.throttle
+		_input_brake = _input.brake
+		_input_steer = _input.steer
 	_apply_steering()
 	_distribute_torques()
 	_apply_arb(_wheel_fl, _wheel_fr, tuning.front_arb_stiffness)
 	_apply_arb(_wheel_rl, _wheel_rr, tuning.rear_arb_stiffness)
 	_apply_aero()
+
+func _reset_to_spawn() -> void:
+	# No checkpoints yet (Phase 13) — snap to the spawn pose and kill all motion.
+	global_transform = _spawn_transform
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
+		w.reset_spin()
 
 func _apply_aero() -> void:
 	var v := linear_velocity
@@ -105,7 +124,9 @@ func _apply_steering() -> void:
 	# Rotate the front wheel nodes about their local Y. Pure-Y rotation keeps the
 	# suspension ray vertical (up is unchanged); only forward/right swing, so the
 	# wheel reads its own steered heading off global_transform. +steer = left.
-	var angle := _input_steer * deg_to_rad(tuning.steer_max_angle_deg)
+	# Lock eases off with speed (shared helper) so both live and testbench input turn
+	# by the same angle at a given speed; smoothing/curve already applied upstream.
+	var angle := InputController.steer_angle_rad(_input_steer, linear_velocity.length(), tuning)
 	_wheel_fl.rotation.y = angle
 	_wheel_fr.rotation.y = angle
 

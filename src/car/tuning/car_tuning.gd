@@ -27,9 +27,16 @@ class_name CarTuning extends Resource
 @export var brake_torque_max: float = 1000.0
 @export_enum("Front", "Rear", "All") var drive_axle: int = 1
 
-# Steering (Phase 6). Speed-sensitive max angle + input smoothing arrive in Phase 8;
-# for now front wheels swing to this fixed lock straight from raw input.
-@export var steer_max_angle_deg: float = 35.0
+# Steering & input feel (Phase 8). Front lock eases off with speed to kill high-speed
+# twitch; keyboard input is curved (desensitized center) then rate-smoothed; throttle
+# and brake release faster than they apply.
+@export var steer_max_angle_lowspeed_deg: float = 35.0
+@export var steer_max_angle_highspeed_deg: float = 12.0
+@export var steer_speed_full_ease: float = 40.0  # m/s at which lock reaches the highspeed value
+@export var steer_curve_exponent: float = 1.6
+@export var steer_smoothing_rate: float = 8.0    # units/s the smoothed steer chases its target
+@export var throttle_ramp_up: float = 4.0
+@export var throttle_ramp_down: float = 8.0
 
 # Aerodynamics & rolling resistance (Phase 7). Air density ρ is a constant in car.gd.
 @export var drag_area_cd: float = 0.8       # Cd·A (m²); F_drag = 0.5·ρ·CdA·|v|·v

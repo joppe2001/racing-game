@@ -167,6 +167,14 @@ func _integrate_wheel_spin(delta: float, tire_torque: float, spin_stiffness: flo
 			omega -= signf(omega) * brake_d_omega
 	_wheel_angular_velocity = omega
 
+func reset_spin() -> void:
+	# Called by car reset (Phase 8) so a teleported car doesn't keep its old wheel spin.
+	_wheel_angular_velocity = 0.0
+	_slip_ratio = 0.0
+	_slip_angle = 0.0
+	_long_force = 0.0
+	_lat_force = 0.0
+
 func _set_ungrounded() -> void:
 	_grounded = false
 	_suspension_compression = 0.0
