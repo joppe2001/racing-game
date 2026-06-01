@@ -208,6 +208,9 @@ func engine_rpm() -> float:
 func current_gear() -> int:
 	return _transmission.gear
 
+func redline() -> float:
+	return tuning.redline_rpm
+
 func steer_input() -> float:
 	return _input_steer  # +1 = full left, used for camera yaw-lead
 

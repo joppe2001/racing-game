@@ -1,8 +1,9 @@
-[gd_scene load_steps=9 format=3 uid="uid://b2carmain0000"]
+[gd_scene load_steps=10 format=3 uid="uid://b2carmain0000"]
 
 [ext_resource type="Script" path="res://src/car/car.gd" id="1_car"]
 [ext_resource type="Resource" path="res://src/car/tuning/default_tune.tres" id="2_tune"]
 [ext_resource type="Script" path="res://src/car/wheel.gd" id="3_wheel"]
+[ext_resource type="Script" path="res://src/audio/car_audio.gd" id="4_audio"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_chassis"]
 size = Vector3(2, 1.2, 4)
@@ -73,3 +74,6 @@ script = ExtResource("3_wheel")
 transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
 mesh = SubResource("CylinderMesh_wheel")
 material_override = SubResource("StandardMaterial3D_wheel")
+
+[node name="CarAudio" type="Node3D" parent="."]
+script = ExtResource("4_audio")

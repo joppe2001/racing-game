@@ -1,0 +1,109 @@
+extends Node3D
+
+# Phase 12: the car's voice. Child of the Car node; reads its state each frame and drives:
+#   - engine: 3 synthesized layers crossfaded by RPM (idle <2000, mid ~3500, high >5000)
+#             and pitched lerp(0.85, 1.3) by rpm/redline,
+#   - tires:  one screech-noise player per wheel, volume = wheel skid_amount, pitch by speed,
+#   - wind:   low-passed noise, volume = (speed/ref)^1.5,
+#   - surface: per-surface noise bed swapped on the wheel's surface, gated above 5 m/s.
+# Looking back (C) ducks the engine for a soft muffle (full bus low-pass deferred).
+# Streams are procedural placeholders (AudioSynth) — assign real .ogg here to upgrade.
+
+const TOP_SPEED_REF := 75.0  # m/s, reference for speed-based ramps
+const SILENT_DB := -60.0
+
+var _car: Node
+var _engine: Array[AudioStreamPlayer3D] = []  # idle, mid, high
+var _tires: Array[AudioStreamPlayer3D] = []
+var _wind: AudioStreamPlayer3D
+var _surface: AudioStreamPlayer3D
+var _surface_streams: Dictionary = {}
+var _current_surface: int = -1
+
+func _ready() -> void:
+	_car = get_parent()
+	_setup_engine()
+	_setup_tires()
+	_setup_wind()
+	_setup_surface()
+
+func _process(_delta: float) -> void:
+	if _car == null or not _car.has_method("engine_rpm"):
+		return
+	var speed: float = _car.linear_velocity.length()
+	_update_engine(_car.engine_rpm(), _car.redline())
+	_update_tires(_car.wheels(), speed)
+	_update_wind(speed)
+	_update_surface(_car.wheels(), speed)
+
+# --- Engine -------------------------------------------------------------------
+func _setup_engine() -> void:
+	for layer in [AudioSynth.engine_layer(58.0, 0.35), AudioSynth.engine_layer(92.0, 0.6), AudioSynth.engine_layer(132.0, 0.95)]:
+		_engine.append(_make_player(layer, 16.0))
+
+func _update_engine(rpm: float, redline: float) -> void:
+	var pitch := lerpf(0.85, 1.3, clampf(rpm / redline, 0.0, 1.0))
+	var muffle := 0.45 if Input.is_action_pressed("look_back") else 1.0
+	var weights := [
+		clampf(1.0 - rpm / 2500.0, 0.0, 1.0),                          # idle
+		clampf(1.0 - absf(rpm - 3500.0) / 2500.0, 0.0, 1.0),           # mid hump
+		clampf((rpm - 4000.0) / maxf(redline - 4000.0, 1.0), 0.0, 1.0) # high
+	]
+	for i in _engine.size():
+		_engine[i].pitch_scale = pitch
+		_set_volume(_engine[i], weights[i] * muffle)
+
+# --- Tires --------------------------------------------------------------------
+func _setup_tires() -> void:
+	var screech := AudioSynth.noise_loop(0.55, 0.7)
+	for _i in 4:
+		_tires.append(_make_player(screech, 10.0))
+
+func _update_tires(wheels: Array, speed: float) -> void:
+	var pitch := lerpf(0.9, 1.2, clampf(speed / TOP_SPEED_REF, 0.0, 1.0))
+	for i in _tires.size():
+		var amt: float = wheels[i].skid_amount() if i < wheels.size() else 0.0
+		_tires[i].pitch_scale = pitch
+		_set_volume(_tires[i], amt)
+
+# --- Wind ---------------------------------------------------------------------
+func _setup_wind() -> void:
+	_wind = _make_player(AudioSynth.noise_loop(0.08, 1.0), 18.0)
+
+func _update_wind(speed: float) -> void:
+	_set_volume(_wind, pow(clampf(speed / TOP_SPEED_REF, 0.0, 1.0), 1.5))
+
+# --- Surface ------------------------------------------------------------------
+func _setup_surface() -> void:
+	_surface_streams = {
+		SurfaceType.Type.ASPHALT: AudioSynth.noise_loop(0.05, 1.0),
+		SurfaceType.Type.DIRT: AudioSynth.noise_loop(0.25, 1.0),
+		SurfaceType.Type.GRASS: AudioSynth.noise_loop(0.18, 1.0),
+		SurfaceType.Type.ICE: AudioSynth.noise_loop(0.04, 1.0),
+	}
+	_surface = _make_player(_surface_streams[SurfaceType.Type.ASPHALT], 12.0)
+
+func _update_surface(wheels: Array, speed: float) -> void:
+	var surf: int = SurfaceType.Type.ASPHALT
+	for w in wheels:
+		if w.is_grounded():
+			surf = w._surface_type
+			break
+	if surf != _current_surface:
+		_current_surface = surf
+		_surface.stream = _surface_streams.get(surf, _surface_streams[SurfaceType.Type.ASPHALT])
+		_surface.play()
+	_set_volume(_surface, clampf((speed - 5.0) / 15.0, 0.0, 1.0) * 0.6)  # silent below 5 m/s
+
+# --- helpers ------------------------------------------------------------------
+func _make_player(stream: AudioStream, unit_size: float) -> AudioStreamPlayer3D:
+	var p := AudioStreamPlayer3D.new()
+	p.stream = stream
+	p.unit_size = unit_size
+	p.volume_db = SILENT_DB
+	add_child(p)
+	p.play()
+	return p
+
+func _set_volume(p: AudioStreamPlayer3D, linear: float) -> void:
+	p.volume_db = linear_to_db(maxf(linear, 0.0001))
