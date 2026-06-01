@@ -26,3 +26,7 @@ class_name CarTuning extends Resource
 @export var engine_torque_const: float = 2400.0
 @export var brake_torque_max: float = 1000.0
 @export_enum("Front", "Rear", "All") var drive_axle: int = 1
+
+# Steering (Phase 6). Speed-sensitive max angle + input smoothing arrive in Phase 8;
+# for now front wheels swing to this fixed lock straight from raw input.
+@export var steer_max_angle_deg: float = 35.0

@@ -3,7 +3,11 @@ class_name Wheel extends Node3D
 # Phase 3-4: raycast suspension (Hooke spring + linear damper, one-sided spring).
 # Phase 5: longitudinal tire forces (Pacejka via TireModel), wheel angular dynamics,
 #          drive + brake torques.
-# Lateral tire forces / slip angle / steering arrive in Phase 6.
+# Phase 6: lateral tire forces from slip angle + combined-slip friction ellipse.
+#          The contact-patch force vector is built from clipped fx (forward) and
+#          fy (lateral) and applied as one apply_force. Steering angle comes from
+#          car.gd rotating this node about Y, so forward/right read straight off
+#          global_transform — the wheel itself stays steering-agnostic.
 
 const MIN_VEL_FOR_SLIP := 1.0  # plan task 5: min-velocity clamp avoids /0 in slip math
 
@@ -32,7 +36,9 @@ var _contact_point: Vector3
 var _contact_normal: Vector3
 var _wheel_angular_velocity: float = 0.0
 var _slip_ratio: float = 0.0
+var _slip_angle: float = 0.0
 var _long_force: float = 0.0
+var _lat_force: float = 0.0
 
 func _ready() -> void:
 	var parent := get_parent()
@@ -88,26 +94,44 @@ func _physics_process(delta: float) -> void:
 	var suspension_force := spring_force + damper_force
 	_body.apply_force(up * suspension_force, origin - _body.global_position)
 
-	# Longitudinal tire force at the contact patch
+	# Contact-patch velocity, decomposed along the (steered) wheel axes.
+	var right := global_transform.basis.x
 	var v_contact := _body.linear_velocity + _body.angular_velocity.cross(_contact_point - com_world)
 	var long_velocity := v_contact.dot(forward)
-	var denom: float = absf(long_velocity)
-	if denom < MIN_VEL_FOR_SLIP:
-		denom = MIN_VEL_FOR_SLIP
-	_slip_ratio = (_wheel_angular_velocity * wheel_radius - long_velocity) / denom
+	var lat_velocity := v_contact.dot(right)
+
+	# Slip ratio (longitudinal) and slip angle (lateral). Both use the same
+	# min-velocity clamp so the math stays finite as the car approaches a stop.
+	var long_denom: float = absf(long_velocity)
+	if long_denom < MIN_VEL_FOR_SLIP:
+		long_denom = MIN_VEL_FOR_SLIP
+	_slip_ratio = (_wheel_angular_velocity * wheel_radius - long_velocity) / long_denom
+	_slip_angle = atan2(lat_velocity, maxf(absf(long_velocity), MIN_VEL_FOR_SLIP))
 
 	# Normal load: clamp damper contribution so suddenly-rising chassis doesn't
 	# produce a negative load (which would flip tire force direction unphysically).
 	var normal_load: float = spring_force + max(0.0, damper_force)
-	var long_force: float = 0.0
+
+	# Raw Pacejka forces, then clip the combined vector to the friction ellipse so
+	# longitudinal and lateral demand compete for the same grip (drift emerges here).
+	var fx: float = 0.0
+	var fy: float = 0.0
 	if tire_model != null:
-		long_force = tire_model.longitudinal_force(_slip_ratio, normal_load)
-	_long_force = long_force
+		fx = tire_model.longitudinal_force(_slip_ratio, normal_load)
+		fy = tire_model.lateral_force(_slip_angle, normal_load)
+		var scale := tire_model.friction_scale(fx, fy, normal_load)
+		fx *= scale
+		fy *= scale
+	_long_force = fx
+	_lat_force = fy
 
-	_body.apply_force(forward * long_force, _contact_point - _body.global_position)
+	# fy > 0 means sliding toward +right, so the restoring force points along -right.
+	var tire_force := forward * fx - right * fy
+	_body.apply_force(tire_force, _contact_point - _body.global_position)
 
-	# Wheel angular dynamics: drive_torque adds, tire reaction (long_force·r) opposes spin
-	_integrate_wheel_spin(delta, -long_force * wheel_radius)
+	# Wheel angular dynamics: drive_torque adds, tire reaction (fx·r) opposes spin.
+	# Use the clipped fx so wheelspin rises correctly once grip is spent on cornering.
+	_integrate_wheel_spin(delta, -fx * wheel_radius)
 
 	if _visual != null:
 		_visual.position.y = -current_length
@@ -130,6 +154,8 @@ func _set_ungrounded() -> void:
 	_spring_force = 0.0
 	_damper_force = 0.0
 	_slip_ratio = 0.0
+	_slip_angle = 0.0
 	_long_force = 0.0
+	_lat_force = 0.0
 	if _visual != null:
 		_visual.position.y = -max_length

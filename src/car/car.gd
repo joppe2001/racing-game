@@ -1,8 +1,10 @@
 class_name Car extends RigidBody3D
 
 # Phase 5: chassis + per-axle wheel tuning + anti-roll bars + drive/brake torque.
-# Lateral tire forces, steering, engine RPM curve, transmission arrive in Phase 6+.
-# Forward = -Z. All numerics flow from the assigned CarTuning resource.
+# Phase 6: front-wheel steering — the car rotates the front Wheel nodes about Y so
+#          their lateral tire forces turn the car. Engine RPM curve, transmission,
+#          and speed-sensitive/smoothed steering arrive in Phase 8+.
+# Forward = -Z. Positive steer = left. All numerics flow from the CarTuning resource.
 
 const DRIVE_AXLE_FRONT := 0
 const DRIVE_AXLE_REAR := 1
@@ -17,6 +19,7 @@ var _wheel_rr: Wheel
 
 var _input_throttle: float = 0.0
 var _input_brake: float = 0.0
+var _input_steer: float = 0.0  # +1 = full left, -1 = full right
 var _external_input_active: bool = false
 
 func _ready() -> void:
@@ -56,23 +59,35 @@ func _apply_wheel_tuning(w: Wheel, is_front: bool) -> void:
 		w.damping = tuning.rear_damping
 		w.is_driven = tuning.drive_axle == DRIVE_AXLE_REAR or tuning.drive_axle == DRIVE_AXLE_ALL
 
-func set_inputs(throttle: float, brake: float) -> void:
+func set_inputs(throttle: float, brake: float, steer: float = 0.0) -> void:
 	_external_input_active = true
 	_input_throttle = clampf(throttle, 0.0, 1.0)
 	_input_brake = clampf(brake, 0.0, 1.0)
+	_input_steer = clampf(steer, -1.0, 1.0)
 
 func clear_inputs() -> void:
 	_external_input_active = false
 	_input_throttle = 0.0
 	_input_brake = 0.0
+	_input_steer = 0.0
 
 func _physics_process(_delta: float) -> void:
 	if not _external_input_active:
 		_input_throttle = Input.get_action_strength("throttle")
 		_input_brake = Input.get_action_strength("brake")
+		_input_steer = Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
+	_apply_steering()
 	_distribute_torques()
 	_apply_arb(_wheel_fl, _wheel_fr, tuning.front_arb_stiffness)
 	_apply_arb(_wheel_rl, _wheel_rr, tuning.rear_arb_stiffness)
+
+func _apply_steering() -> void:
+	# Rotate the front wheel nodes about their local Y. Pure-Y rotation keeps the
+	# suspension ray vertical (up is unchanged); only forward/right swing, so the
+	# wheel reads its own steered heading off global_transform. +steer = left.
+	var angle := _input_steer * deg_to_rad(tuning.steer_max_angle_deg)
+	_wheel_fl.rotation.y = angle
+	_wheel_fr.rotation.y = angle
 
 func _distribute_torques() -> void:
 	var total_drive: float = _input_throttle * tuning.engine_torque_const
