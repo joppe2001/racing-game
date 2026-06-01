@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3 uid="uid://btrack010000a"]
+[gd_scene format=3 uid="uid://btrack010000a"]
 
 [ext_resource type="Script" path="res://src/track/track.gd" id="1_track"]
 [ext_resource type="PackedScene" uid="uid://b2carmain0000" path="res://src/car/car.tscn" id="2_car"]
@@ -26,10 +26,10 @@ tonemap_mode = 2
 glow_enabled = true
 
 [sub_resource type="BoxShape3D" id="GroundShape"]
-size = Vector3(320, 0.2, 460)
+size = Vector3(900, 0.2, 900)
 
 [sub_resource type="BoxMesh" id="GroundMesh"]
-size = Vector3(320, 0.2, 460)
+size = Vector3(900, 0.2, 900)
 
 [sub_resource type="StandardMaterial3D" id="GrassMat"]
 albedo_color = Color(0.28, 0.42, 0.24, 1)
@@ -46,7 +46,7 @@ light_energy = 1.2
 shadow_enabled = true
 
 [node name="GroundPlane" type="StaticBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.15, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
 metadata/surface = 2
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="GroundPlane"]

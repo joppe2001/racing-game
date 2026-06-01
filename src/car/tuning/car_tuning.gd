@@ -5,7 +5,7 @@ class_name CarTuning extends Resource
 
 # Chassis (Phase 2)
 @export var mass: float = 1300.0
-@export var com_offset: Vector3 = Vector3(0.0, -0.3, -0.1)
+@export var com_offset: Vector3 = Vector3(0.0, -0.5, -0.1)  # low COM → arcade, hard to roll
 @export var inertia_tensor_scale: Vector3 = Vector3(1.0, 1.2, 0.8)
 @export var chassis_size: Vector3 = Vector3(2.0, 1.2, 4.0)
 
@@ -19,6 +19,13 @@ class_name CarTuning extends Resource
 @export var rear_damping: float = 5400.0
 @export var front_arb_stiffness: float = 8000.0
 @export var rear_arb_stiffness: float = 5000.0
+
+# Arcade upright assist (Phase 14). Past upright_threshold_deg of tilt, a corrective torque
+# rights the chassis — so it resists rollover and lands flat off jumps. Normal cornering
+# lean (below the threshold) is untouched. Set strength 0 for pure physics.
+@export var upright_threshold_deg: float = 15.0
+@export var upright_strength: float = 10.0
+@export var upright_damping: float = 3.0
 
 # Tires (Phase 5)
 @export var tire_model: TireModel

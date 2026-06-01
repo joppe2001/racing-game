@@ -109,6 +109,25 @@ func _physics_process(delta: float) -> void:
 	_apply_arb(_wheel_fl, _wheel_fr, tuning.front_arb_stiffness)
 	_apply_arb(_wheel_rl, _wheel_rr, tuning.rear_arb_stiffness)
 	_apply_aero()
+	_apply_upright_assist()
+
+func _apply_upright_assist() -> void:
+	# Right the chassis once it tilts past the threshold (arcade anti-rollover). Corrects
+	# roll + pitch toward level while leaving yaw (steering/drift) untouched.
+	if tuning.upright_strength <= 0.0:
+		return
+	var up := global_transform.basis.y
+	var tilt := up.angle_to(Vector3.UP)
+	var thresh := deg_to_rad(tuning.upright_threshold_deg)
+	if tilt <= thresh:
+		return
+	var axis := up.cross(Vector3.UP)
+	if axis.length() < 0.0001:
+		return
+	var yaw_rate := Vector3.UP * angular_velocity.dot(Vector3.UP)
+	var tilt_rate := angular_velocity - yaw_rate  # roll + pitch rate only
+	var torque := axis.normalized() * (tilt - thresh) * tuning.upright_strength - tilt_rate * tuning.upright_damping
+	apply_torque(torque * mass)
 
 func set_respawn(t: Transform3D) -> void:
 	# Phase 13: the track moves the reset point to the last validated checkpoint.
