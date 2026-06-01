@@ -1,10 +1,6 @@
 [gd_resource type="Resource" script_class="CarTuning" format=3 uid="uid://cuqljilmsthhj"]
 
-[ext_resource type="Script" path="res://src/car/tuning/car_tuning.gd" id="1_cartuning"]
+[ext_resource type="Script" uid="uid://yqrblycicvut" path="res://src/car/tuning/car_tuning.gd" id="1_cartuning"]
 
 [resource]
 script = ExtResource("1_cartuning")
-mass = 1300.0
-com_offset = Vector3(0, -0.3, -0.1)
-inertia_tensor_scale = Vector3(1, 1.2, 0.8)
-chassis_size = Vector3(2, 1.2, 4)
