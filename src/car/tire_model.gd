@@ -7,7 +7,7 @@ class_name TireModel extends Resource
 # Phase 6 adds friction_scale() for combined-slip clipping (the friction ellipse).
 
 @export var peak_long_grip: float = 1.7
-@export var peak_lat_grip: float = 1.2  # arcade: slides/drifts at the limit instead of railing
+@export var peak_lat_grip: float = 1.45  # planted/stable normal cornering; drift is a deliberate handbrake/throttle act
 @export var stiffness_long: float = 10.0
 @export var stiffness_lat: float = 8.0
 @export var shape_long: float = 1.65

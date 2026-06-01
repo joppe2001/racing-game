@@ -33,7 +33,7 @@ class_name CarTuning extends Resource
 @export var brake_torque_max: float = 1000.0
 @export_range(0.1, 0.9) var brake_bias_front: float = 0.42  # <0.5 = rear-biased → braking keeps front grip (turns in, doesn't plow straight)
 @export var handbrake_torque: float = 4000.0      # rear-only lock for drift initiation
-@export var rear_grip_balance: float = 0.9        # rear lateral grip ×mult (<1 = oversteer/drift bias)
+@export var rear_grip_balance: float = 1.0        # 1.0 = neutral/stable; <1 oversteers (drift via handbrake instead)
 @export_enum("Front", "Rear", "All") var drive_axle: int = 1
 
 # Engine (Phase 9). Torque = throttle · peak_engine_torque_nm · curve(rpm/redline),
