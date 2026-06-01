@@ -49,7 +49,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
 shape = SubResource("BoxShape3D_floor")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="Floor" unique_id=1876207309]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.0005288124, -0.007854462, -0.0035777092)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.046926975, 0.33427238, 0.4186139)
 material_override = SubResource("StandardMaterial3D_floor")
 mesh = SubResource("BoxMesh_floor")
 

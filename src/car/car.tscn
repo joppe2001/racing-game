@@ -1,4 +1,4 @@
-[gd_scene format=3 uid="uid://b2carmain0000"]
+[gd_scene load_steps=9 format=3 uid="uid://b2carmain0000"]
 
 [ext_resource type="Script" path="res://src/car/car.gd" id="1_car"]
 [ext_resource type="Resource" path="res://src/car/tuning/default_tune.tres" id="2_tune"]
@@ -14,6 +14,17 @@ size = Vector3(2, 1.2, 4)
 albedo_color = Color(0.78, 0.18, 0.18, 1)
 roughness = 0.4
 metallic = 0.2
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_wheel"]
+top_radius = 0.34
+bottom_radius = 0.34
+height = 0.25
+radial_segments = 24
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wheel"]
+albedo_color = Color(0.08, 0.08, 0.08, 1)
+roughness = 0.7
 
 [node name="Car" type="RigidBody3D"]
 can_sleep = true
@@ -31,11 +42,34 @@ shape = SubResource("BoxShape3D_chassis")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.9, -0.5, -1.7)
 script = ExtResource("3_wheel")
 
+[node name="WheelVisual" type="MeshInstance3D" parent="WheelFL"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
+mesh = SubResource("CylinderMesh_wheel")
+material_override = SubResource("StandardMaterial3D_wheel")
+
 [node name="WheelFR" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.9, -0.5, -1.7)
+script = ExtResource("3_wheel")
+
+[node name="WheelVisual" type="MeshInstance3D" parent="WheelFR"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
+mesh = SubResource("CylinderMesh_wheel")
+material_override = SubResource("StandardMaterial3D_wheel")
 
 [node name="WheelRL" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.9, -0.5, 1.7)
+script = ExtResource("3_wheel")
+
+[node name="WheelVisual" type="MeshInstance3D" parent="WheelRL"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
+mesh = SubResource("CylinderMesh_wheel")
+material_override = SubResource("StandardMaterial3D_wheel")
 
 [node name="WheelRR" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.9, -0.5, 1.7)
+script = ExtResource("3_wheel")
+
+[node name="WheelVisual" type="MeshInstance3D" parent="WheelRR"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 0)
+mesh = SubResource("CylinderMesh_wheel")
+material_override = SubResource("StandardMaterial3D_wheel")

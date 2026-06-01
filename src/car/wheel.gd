@@ -1,16 +1,16 @@
 class_name Wheel extends Node3D
 
-# Phase 3: raycast suspension only (Hooke spring + linear damper, one-sided).
-# Tire forces (longitudinal/lateral, slip ratio, slip angle) arrive in Phase 5+.
-#
-# Suspension axis = chassis up (global_transform.basis.y), so when the chassis tilts
-# the ray tilts with it. Standard for a body-frame raycast suspension.
+# Phase 3-4: raycast suspension (Hooke spring + linear damper, one-sided spring).
+# Phase 4: visual wheel mesh follows suspension compression.
+# Tire forces (longitudinal / lateral, slip) arrive in Phase 5+.
 
 @export var rest_length: float = 0.5
 @export var max_length: float = 0.7
 @export var stiffness: float = 35000.0
 @export var damping: float = 4500.0
 @export var wheel_radius: float = 0.34
+
+@onready var _visual: Node3D = get_node_or_null("WheelVisual") as Node3D
 
 var _body: RigidBody3D
 var _grounded: bool = false
@@ -39,20 +39,14 @@ func _physics_process(_delta: float) -> void:
 	var hit := space.intersect_ray(query)
 
 	if hit.is_empty():
-		_grounded = false
-		_suspension_compression = 0.0
-		_spring_force = 0.0
-		_damper_force = 0.0
+		_set_ungrounded()
 		return
 
 	var hit_pos: Vector3 = hit.position
 	var ray_dist := origin.distance_to(hit_pos)
 	var current_length := ray_dist - wheel_radius
 	if current_length > max_length:
-		_grounded = false
-		_suspension_compression = 0.0
-		_spring_force = 0.0
-		_damper_force = 0.0
+		_set_ungrounded()
 		return
 
 	_grounded = true
@@ -76,3 +70,14 @@ func _physics_process(_delta: float) -> void:
 
 	var total := spring_force + damper_force
 	_body.apply_force(up * total, origin - _body.global_position)
+
+	if _visual != null:
+		_visual.position.y = -current_length
+
+func _set_ungrounded() -> void:
+	_grounded = false
+	_suspension_compression = 0.0
+	_spring_force = 0.0
+	_damper_force = 0.0
+	if _visual != null:
+		_visual.position.y = -max_length
