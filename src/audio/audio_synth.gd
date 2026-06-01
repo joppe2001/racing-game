@@ -31,9 +31,9 @@ static func engine_layer(base_freq: float, brightness: float) -> AudioStreamWAV:
 	for i in n:
 		var phase := float(i) / float(MIX_RATE) * base_freq
 		var v := 0.0
-		for h in range(1, 7):
+		for h in range(1, 5):  # fewer harmonics → less buzz
 			v += pow(brightness, float(h - 1)) * sin(TAU * phase * float(h)) / float(h)
-		samples[i] = v * 0.22
+		samples[i] = v * 0.12
 	return _wav(samples)
 
 # One-pole low-passed noise loop. alpha (0..1): low = smooth (wind), high = bright (screech).

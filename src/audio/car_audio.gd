@@ -12,6 +12,8 @@ extends Node3D
 const TOP_SPEED_REF := 75.0  # m/s, reference for speed-based ramps
 const SILENT_DB := -60.0
 
+@export_range(0.0, 1.0) var master_gain: float = 0.18  # global level; raise/lower to taste
+
 var _car: Node
 var _engine: Array[AudioStreamPlayer3D] = []  # idle, mid, high
 var _tires: Array[AudioStreamPlayer3D] = []
@@ -38,8 +40,8 @@ func _process(_delta: float) -> void:
 
 # --- Engine -------------------------------------------------------------------
 func _setup_engine() -> void:
-	for layer in [AudioSynth.engine_layer(58.0, 0.35), AudioSynth.engine_layer(92.0, 0.6), AudioSynth.engine_layer(132.0, 0.95)]:
-		_engine.append(_make_player(layer, 16.0))
+	for layer in [AudioSynth.engine_layer(58.0, 0.25), AudioSynth.engine_layer(92.0, 0.4), AudioSynth.engine_layer(132.0, 0.6)]:
+		_engine.append(_make_player(layer, 4.0))
 
 func _update_engine(rpm: float, redline: float) -> void:
 	var pitch := lerpf(0.85, 1.3, clampf(rpm / redline, 0.0, 1.0))
@@ -51,27 +53,27 @@ func _update_engine(rpm: float, redline: float) -> void:
 	]
 	for i in _engine.size():
 		_engine[i].pitch_scale = pitch
-		_set_volume(_engine[i], weights[i] * muffle)
+		_set_volume(_engine[i], weights[i] * muffle * 0.6)
 
 # --- Tires --------------------------------------------------------------------
 func _setup_tires() -> void:
 	var screech := AudioSynth.noise_loop(0.55, 0.7)
 	for _i in 4:
-		_tires.append(_make_player(screech, 10.0))
+		_tires.append(_make_player(screech, 3.0))
 
 func _update_tires(wheels: Array, speed: float) -> void:
 	var pitch := lerpf(0.9, 1.2, clampf(speed / TOP_SPEED_REF, 0.0, 1.0))
 	for i in _tires.size():
 		var amt: float = wheels[i].skid_amount() if i < wheels.size() else 0.0
 		_tires[i].pitch_scale = pitch
-		_set_volume(_tires[i], amt)
+		_set_volume(_tires[i], amt * 0.5)
 
 # --- Wind ---------------------------------------------------------------------
 func _setup_wind() -> void:
-	_wind = _make_player(AudioSynth.noise_loop(0.08, 1.0), 18.0)
+	_wind = _make_player(AudioSynth.noise_loop(0.08, 1.0), 4.0)
 
 func _update_wind(speed: float) -> void:
-	_set_volume(_wind, pow(clampf(speed / TOP_SPEED_REF, 0.0, 1.0), 1.5))
+	_set_volume(_wind, pow(clampf(speed / TOP_SPEED_REF, 0.0, 1.0), 1.5) * 0.5)
 
 # --- Surface ------------------------------------------------------------------
 func _setup_surface() -> void:
@@ -81,7 +83,7 @@ func _setup_surface() -> void:
 		SurfaceType.Type.GRASS: AudioSynth.noise_loop(0.18, 1.0),
 		SurfaceType.Type.ICE: AudioSynth.noise_loop(0.04, 1.0),
 	}
-	_surface = _make_player(_surface_streams[SurfaceType.Type.ASPHALT], 12.0)
+	_surface = _make_player(_surface_streams[SurfaceType.Type.ASPHALT], 4.0)
 
 func _update_surface(wheels: Array, speed: float) -> void:
 	var surf: int = SurfaceType.Type.ASPHALT
@@ -93,7 +95,7 @@ func _update_surface(wheels: Array, speed: float) -> void:
 		_current_surface = surf
 		_surface.stream = _surface_streams.get(surf, _surface_streams[SurfaceType.Type.ASPHALT])
 		_surface.play()
-	_set_volume(_surface, clampf((speed - 5.0) / 15.0, 0.0, 1.0) * 0.6)  # silent below 5 m/s
+	_set_volume(_surface, clampf((speed - 5.0) / 15.0, 0.0, 1.0) * 0.35)  # silent below 5 m/s
 
 # --- helpers ------------------------------------------------------------------
 func _make_player(stream: AudioStream, unit_size: float) -> AudioStreamPlayer3D:
@@ -106,4 +108,4 @@ func _make_player(stream: AudioStream, unit_size: float) -> AudioStreamPlayer3D:
 	return p
 
 func _set_volume(p: AudioStreamPlayer3D, linear: float) -> void:
-	p.volume_db = linear_to_db(maxf(linear, 0.0001))
+	p.volume_db = linear_to_db(maxf(linear * master_gain, 0.0001))
