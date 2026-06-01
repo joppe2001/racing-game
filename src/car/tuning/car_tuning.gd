@@ -67,12 +67,11 @@ class_name CarTuning extends Resource
 @export var lsd_bias: float = 0.6              # 0 → open behaviour, 1 → fully locked split
 @export var lsd_torque_per_rad: float = 80.0   # N·m of bias per rad/s of wheel-speed difference
 
-# Steering & input feel (Phase 8). Front lock eases off with speed to kill high-speed
-# twitch; keyboard input is curved (desensitized center) then rate-smoothed; throttle
-# and brake release faster than they apply.
+# Steering & input feel. Steering is GRIP-LIMITED (InputController.steer_angle_rad): full
+# steer = the tightest turn the tires can actually hold at the current speed, so the front
+# never gets commanded past its grip peak and washed out. steer_max_angle_lowspeed_deg is
+# the mechanical lock that caps it at low speed. Keyboard input is curved + rate-smoothed.
 @export var steer_max_angle_lowspeed_deg: float = 35.0
-@export var steer_max_angle_highspeed_deg: float = 10.0  # gentle at speed (small input shouldn't wash out); drift/brake for tight turns
-@export var steer_speed_full_ease: float = 40.0  # m/s at which lock reaches the highspeed value
 @export var steer_curve_exponent: float = 1.6
 @export var steer_smoothing_rate: float = 8.0    # units/s the smoothed steer chases its target
 @export var throttle_ramp_up: float = 4.0
@@ -80,5 +79,5 @@ class_name CarTuning extends Resource
 
 # Aerodynamics & rolling resistance (Phase 7). Air density ρ is a constant in car.gd.
 @export var drag_area_cd: float = 0.8       # Cd·A (m²); F_drag = 0.5·ρ·CdA·|v|·v
-@export var downforce_area_cl: float = 1.8  # Cl·A (m²); F_down = 0.5·ρ·ClA·v² — arcade-cheated for a planted high-speed feel
+@export var downforce_area_cl: float = 3.0  # Cl·A (m²); F_down = 0.5·ρ·ClA·v² — heavily arcade-cheated for sticky high-speed grip
 @export var rolling_resistance: float = 0.015  # Crr; F_rr = Crr·normal_load per wheel

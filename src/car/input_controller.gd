@@ -46,9 +46,23 @@ static func _apply_deadzone(v: float) -> float:
 	# Rescale so output ramps from 0 just past the deadzone (no step at the edge).
 	return signf(v) * (absf(v) - DEADZONE) / (1.0 - DEADZONE)
 
-# Speed-sensitive front lock, shared by the live and testbench input paths so both turn
-# by the same angle at a given speed. speed in m/s; returns the steer angle in radians.
+const WHEELBASE := 3.4   # front-to-rear axle spacing (wheels at z = ±1.7)
+const AIR_DENSITY := 1.225
+
+# GRIP-LIMITED steering: full steer = the tightest turn the tires can actually hold at this
+# speed, so the front never gets commanded past its grip peak and washed out. The grip-able
+# Ackermann angle for radius R is atan(L/R) where R = v² / a_lat_max; a_lat_max rises with
+# downforce, so you can carve harder the faster you go. Capped by the mechanical lock at low
+# speed. Shared by the live + testbench paths and the yaw assist's target.
 static func steer_angle_rad(steer_cmd: float, speed: float, tuning: CarTuning) -> float:
-	var t := clampf(speed / tuning.steer_speed_full_ease, 0.0, 1.0)
-	var max_deg := lerpf(tuning.steer_max_angle_lowspeed_deg, tuning.steer_max_angle_highspeed_deg, t)
-	return steer_cmd * deg_to_rad(max_deg)
+	var peak_lat := 1.4
+	if tuning.tire_model != null:
+		peak_lat = tuning.tire_model.peak_lat_grip
+	var downforce_g := 0.5 * AIR_DENSITY * tuning.downforce_area_cl * speed * speed / (tuning.mass * 9.81)
+	var a_lat_max := peak_lat * 9.81 * (1.0 + downforce_g)  # m/s² of lateral grip incl. downforce
+	# Kinematic angle for the grip-limited radius + the working slip the front needs to make
+	# near-peak force. So full steer drives the front to ~peak grip (carves hard) without
+	# pushing past it into washout.
+	var grip_angle := atan(WHEELBASE * a_lat_max / maxf(speed * speed, 1.0)) + deg_to_rad(4.0)
+	var max_angle := minf(deg_to_rad(tuning.steer_max_angle_lowspeed_deg), grip_angle)
+	return steer_cmd * max_angle
