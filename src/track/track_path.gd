@@ -115,7 +115,11 @@ func _build_road(s: Array) -> void:
 	var body := StaticBody3D.new()
 	body.set_meta(SurfaceType.META_KEY, SurfaceType.Type.ASPHALT)
 	var col := CollisionShape3D.new()
-	col.shape = mesh.create_trimesh_shape()
+	var shape := mesh.create_trimesh_shape()
+	if shape != null:
+		shape.backface_collision = true   # the ribbon is a thin one-sided surface; without this the
+		# wheel raycasts from above pass straight through it (you'd fall onto the grass below)
+	col.shape = shape
 	body.add_child(col)
 	_gen.add_child(body)
 
