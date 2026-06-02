@@ -1,20 +1,31 @@
 extends Camera3D
 
-# Phase 11: damped chase camera. Follows the car's heading (yaw only, stays upright),
-# leads the look point into turns, widens FOV with speed, and adds noise-based shake
-# scaled by lateral G + surface roughness. Set the target via set_target() (the manager).
+# Phase 11: Trackmania-style "Cam 1" chase camera. Follows the car's MOMENTUM (velocity-biased
+# heading, yaw only — stays upright), with the signature speed feel: a spring-lagged follow whose
+# distance + FOV PUNCH OUT when you accelerate and DIVE IN when you brake (the "surge"), widening
+# FOV with speed. Velocity feed-forward cancels the follow lag so the baseline distance stays
+# precise. Leads the look point into turns; noise shake from bumps (+ a little cornering G). Set
+# the target via set_target() (the manager).
 
-@export var follow_distance: float = 6.0
-@export var follow_height: float = 2.5
+@export var follow_distance: float = 5.5
+@export var follow_height: float = 2.3
 @export var look_height: float = 1.0
-@export var position_smooth: float = 8.0   # rate /s for the chase position
+@export var position_smooth: float = 7.0   # rate /s for the chase position (lower = more spring/lag → weightier, TM-like)
 @export var look_smooth: float = 12.0      # faster than position so we don't see the car's back
 @export var yaw_lead: float = 2.0          # metres the look point leads the steering
 @export var base_fov: float = 80.0
-@export var max_fov: float = 95.0
+@export var max_fov: float = 98.0
 @export var speed_for_max_fov: float = 75.0  # m/s (~ top speed)
-@export var velocity_follow: float = 0.75  # cam tracks travel direction vs the car's nose at speed (0 = nose, 1 = pure velocity) → slides/drifts stay readable instead of whipping with the yaw
-@export var velocity_follow_speed: float = 10.0  # m/s at which velocity-follow reaches full weight
+# TM "surge": the cam pulls BACK the faster you go and harder while accelerating, then dives IN
+# under braking. This dolly + the FOV punch are most of the sense of speed.
+@export var speed_pullback: float = 2.0    # extra metres of follow distance at top speed (steady)
+@export var accel_pullback: float = 0.45   # extra metres of follow distance per m/s² of forward accel
+@export var max_pullback: float = 3.5      # cap on accel-driven pull-back (m)
+@export var max_pull_in: float = 1.5       # cap on how far braking pulls the cam in (m)
+@export var accel_fov: float = 0.5         # degrees of FOV punch per m/s² of forward accel
+@export var accel_smooth: float = 4.0      # rate /s the measured forward accel is smoothed
+@export var velocity_follow: float = 0.85  # cam tracks travel direction vs the car's nose at speed (TM cam1 = momentum) → slides/drifts stay readable instead of whipping with the yaw
+@export var velocity_follow_speed: float = 8.0  # m/s at which velocity-follow reaches full weight
 @export var shake_frequency: float = 18.0
 @export var shake_max: float = 0.08
 @export var corner_shake: float = 0.35  # fraction of shake_max that steady cornering G adds (low = calm cam in corners; bumps still shake it)
@@ -22,6 +33,8 @@ extends Camera3D
 var _target: Node3D
 var _base_pos: Vector3
 var _look_point: Vector3
+var _prev_fwd_speed: float = 0.0
+var _accel: float = 0.0   # smoothed forward acceleration (m/s²), drives the dolly + FOV punch
 var _noise_x: FastNoiseLite
 var _noise_y: FastNoiseLite
 var _time: float = 0.0
@@ -41,6 +54,15 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 
+	# Forward acceleration (smoothed): drives the TM-style surge — cam pulls BACK under power and
+	# dives IN under braking. This + the speed pull-back/FOV punch is most of the sense of speed.
+	var fwd_speed := _forward_speed()
+	if not _initialized:
+		_prev_fwd_speed = fwd_speed
+	_accel = lerpf(_accel, (fwd_speed - _prev_fwd_speed) / maxf(delta, 0.0001), 1.0 - exp(-accel_smooth * delta))
+	_prev_fwd_speed = fwd_speed
+	var speed_frac := clampf(_speed() / speed_for_max_fov, 0.0, 1.0)
+
 	# Heading blends the car's nose with its DIRECTION OF TRAVEL (velocity), weighted by speed.
 	# So in a corner/drift the cam follows where you're GOING — staying locked on the racing line
 	# — instead of whipping around with the car's yaw, which reads as "hard" and hides the track.
@@ -57,7 +79,14 @@ func _process(delta: float) -> void:
 			w = 0.0  # reversing → keep the nose so the cam doesn't flip around
 		fwd = nose.lerp(vdir, w).normalized()
 	var car_pos := _target.global_position
-	var desired := car_pos - fwd * follow_distance + Vector3.UP * follow_height
+	# Pull the cam back with speed (steady) and harder while accelerating; dive in under braking.
+	var dist := follow_distance + speed_pullback * speed_frac + clampf(_accel * accel_pullback, -max_pull_in, max_pullback)
+	# Feed-forward the car's velocity to cancel the first-order follow lag, so the cam sits at the
+	# INTENDED distance at steady speed instead of being dragged ever-further back. The pull-back
+	# /dive-in then read cleanly on top of a precise baseline.
+	var vel_ff: Vector3 = _target.linear_velocity / position_smooth
+	vel_ff.y = 0.0
+	var desired := car_pos - fwd * dist + Vector3.UP * follow_height + vel_ff
 
 	if not _initialized:
 		_base_pos = desired
@@ -67,7 +96,6 @@ func _process(delta: float) -> void:
 		_base_pos = _base_pos.lerp(desired, 1.0 - exp(-position_smooth * delta))
 
 	# Look point leads into the turn (toward the steered direction), scaled by speed sign.
-	var fwd_speed := _forward_speed()
 	var horiz_right := fwd.cross(Vector3.UP).normalized()  # car's right on the ground plane
 	# steer_input: +1 = left, so leading left means moving the point along -right.
 	var lead := -horiz_right * (_steer() * yaw_lead * signf(fwd_speed))
@@ -82,7 +110,8 @@ func _process(delta: float) -> void:
 
 	global_position = _base_pos + shake
 	look_at(_look_point, Vector3.UP)
-	fov = lerpf(base_fov, max_fov, clampf(_speed() / speed_for_max_fov, 0.0, 1.0))
+	# FOV widens with speed and PUNCHES wider under acceleration (speed rush), narrows on braking.
+	fov = base_fov + (max_fov - base_fov) * speed_frac + clampf(_accel * accel_fov, -4.0, 7.0)
 
 func _speed() -> float:
 	return _target.linear_velocity.length() if _target is RigidBody3D else 0.0
