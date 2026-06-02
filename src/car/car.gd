@@ -126,7 +126,14 @@ func _apply_stability_assist() -> void:
 	# HOLDS (you control it with countersteer) instead of being snapped straight — but small
 	# wobbles / weaves (low sideslip) stay fully damped and planted.
 	var release := clampf(1.0 - _input_brake / tuning.brake_drift_release, 0.0, 1.0)
-	var slide_fade := clampf(1.0 - (_sideslip_deg() - tuning.drift_hold_deg) / 18.0, 0.0, 1.0)
+	# Assist fades across the drift band (15→max) so the drift holds, then RE-ENGAGES past the
+	# max sideslip to catch a true spin (so over-rotation recovers instead of full-donutting).
+	var ss := _sideslip_deg()
+	var slide_fade: float
+	if ss <= tuning.drift_max_deg:
+		slide_fade = lerpf(1.0, 0.1, clampf((ss - tuning.drift_hold_deg) / maxf(tuning.drift_max_deg - tuning.drift_hold_deg, 1.0), 0.0, 1.0))
+	else:
+		slide_fade = clampf(0.1 + (ss - tuning.drift_max_deg) / 15.0, 0.0, 1.0)
 	release = minf(release, slide_fade)
 	if tuning.stability_assist <= 0.0 or _input_handbrake > 0.1 or release <= 0.01:
 		return
@@ -251,7 +258,10 @@ func _update_drivetrain(delta: float) -> void:
 	# Sustain: while already sliding, keep the rear loose so the drift HOLDS — more under
 	# throttle (power-oversteer keeps it out), so you maintain it on the gas + countersteer,
 	# and lifting/straightening lets the rear hook back up (sideslip drops → grip returns).
-	var slide := clampf((_sideslip_deg() - tuning.drift_hold_deg) / 25.0, 0.0, 1.0)
+	var ss := _sideslip_deg()
+	var slide := clampf((ss - tuning.drift_hold_deg) / 25.0, 0.0, 1.0)
+	if ss > tuning.drift_max_deg:
+		slide *= clampf(1.0 - (ss - tuning.drift_max_deg) / 20.0, 0.0, 1.0)  # regrip past the limit → recover
 	drift = maxf(drift, slide * (0.45 + 0.45 * _input_throttle))
 	var rear_lat := lerpf(tuning.rear_grip_balance, tuning.drift_grip_min, drift)
 	_wheel_rl.lat_grip_scale = rear_lat
