@@ -30,6 +30,7 @@ var _input_brake: float = 0.0
 var _input_steer: float = 0.0  # +1 = full left, -1 = full right
 var _input_handbrake: float = 0.0
 var _external_input_active: bool = false
+var _drifting: bool = false  # true only during an INTENTIONAL drift (brake+steer / handbrake) or above grip_loss_speed; gates rear-grip shedding, countersteer-unlock, and assist-fade so pure steering stays planted
 
 var _input: InputController
 var _spawn_transform: Transform3D  # restored by the reset_car action (Phase 13: checkpoints)
@@ -111,6 +112,7 @@ func _physics_process(delta: float) -> void:
 		_input_brake = _input.brake
 		_input_steer = _input.steer
 		_input_handbrake = Input.get_action_strength("handbrake")
+	_update_drift_state()
 	_apply_steering()
 	_update_drivetrain(delta)
 	_apply_arb(_wheel_fl, _wheel_fr, tuning.front_arb_stiffness)
@@ -145,19 +147,21 @@ func _apply_stability_assist() -> void:
 	# disables it. It also fades as sideslip grows, so once you're actually sliding the drift
 	# HOLDS (you control it with countersteer) instead of being snapped straight — but small
 	# wobbles / weaves (low sideslip) stay fully damped and planted.
-	var release := clampf(1.0 - _input_brake / tuning.brake_drift_release, 0.0, 1.0)
-	# Assist fades across the drift band (15→max) so the drift holds, then RE-ENGAGES past the
-	# max sideslip to catch a true spin (so over-rotation recovers instead of full-donutting).
-	var ss := _sideslip_deg()
-	var slide_fade: float
-	if ss <= tuning.drift_max_deg:
-		slide_fade = lerpf(1.0, 0.1, clampf((ss - tuning.drift_hold_deg) / maxf(tuning.drift_max_deg - tuning.drift_hold_deg, 1.0), 0.0, 1.0))
-	else:
-		slide_fade = clampf(0.1 + (ss - tuning.drift_max_deg) / 15.0, 0.0, 1.0)
-	# At low speed the assist stays fully on so a slide can't persist into a crawl. Same
-	# floor→min_speed ramp as the rear-grip gate below, so assist and grip recover together.
-	slide_fade = lerpf(1.0, slide_fade, _drift_speed_gate())
-	release = minf(release, slide_fade)
+	# Assist stays FULLY on unless we're actually drifting → pure steering can't induce oversteer
+	# (planted, real-car feel). During a drift it backs off (so the slide holds): faded by braking
+	# and across the drift band (hold→max), then RE-ENGAGES past drift_max to catch a true spin.
+	var release := 1.0
+	if _drifting:
+		release = clampf(1.0 - _input_brake / tuning.brake_drift_release, 0.0, 1.0)
+		var ss := _sideslip_deg()
+		var slide_fade: float
+		if ss <= tuning.drift_max_deg:
+			slide_fade = lerpf(1.0, 0.1, clampf((ss - tuning.drift_hold_deg) / maxf(tuning.drift_max_deg - tuning.drift_hold_deg, 1.0), 0.0, 1.0))
+		else:
+			slide_fade = clampf(0.1 + (ss - tuning.drift_max_deg) / 15.0, 0.0, 1.0)
+		# At low speed the assist stays fully on so a slide can't persist into a crawl.
+		slide_fade = lerpf(1.0, slide_fade, _drift_speed_gate())
+		release = minf(release, slide_fade)
 	if tuning.stability_assist <= 0.0 or _input_handbrake > 0.1 or release <= 0.01:
 		return
 	var fwd := -global_transform.basis.z
@@ -241,10 +245,34 @@ func _apply_steering() -> void:
 	var fwd_speed := absf(linear_velocity.dot(-global_transform.basis.z))
 	var base_angle := InputController.steer_angle_rad(_input_steer, fwd_speed, tuning)
 	var full_lock := _input_steer * deg_to_rad(tuning.steer_max_angle_lowspeed_deg)
-	var slide := clampf((_sideslip_deg() - tuning.drift_countersteer_deg) / 25.0, 0.0, 1.0)
+	# Only blend toward full mechanical lock (countersteer authority) while actually drifting —
+	# otherwise steering stays purely grip-limited so it can't unlock into oversteer on its own.
+	var slide := 0.0
+	if _drifting:
+		slide = clampf((_sideslip_deg() - tuning.drift_countersteer_deg) / 25.0, 0.0, 1.0)
 	var angle := lerpf(base_angle, full_lock, slide)
 	_wheel_fl.rotation.y = angle
 	_wheel_fr.rotation.y = angle
+
+func _update_drift_state() -> void:
+	# Decide whether we're in an INTENTIONAL drift. Pure steering must never break the rear loose
+	# at normal speeds — the grip-limited steering just caps how hard you can turn, so the car
+	# stays planted like a real one. Only braking-WHILE-steering or the handbrake initiates a
+	# slide; and only above grip_loss_speed does sheer speed let go on its own. Hysteresis: once
+	# drifting we hold it (rear loose, assist faded, countersteer unlocked) until the slide decays
+	# below drift_hold_deg with no input — so a drift sustains after you release the brake.
+	var speed := linear_velocity.length()
+	if speed < tuning.drift_floor_speed:
+		_drifting = false
+		return
+	var intentional := _input_handbrake > 0.3 or (_input_brake > 0.2 and absf(_input_steer) > 0.2)
+	if intentional or speed > tuning.grip_loss_speed:
+		_drifting = true
+	elif _drifting and _sideslip_deg() < tuning.drift_hold_deg:
+		_drifting = false
+
+func is_drifting() -> bool:
+	return _drifting
 
 # Horizontal angle (deg) between the car's heading and its velocity — how sideways it is.
 func _sideslip_deg() -> float:
@@ -307,11 +335,14 @@ func _update_drivetrain(delta: float) -> void:
 	# Sustain: while already sliding, keep the rear loose so the drift HOLDS — more under
 	# throttle (power-oversteer keeps it out), so you maintain it on the gas + countersteer,
 	# and lifting/straightening lets the rear hook back up (sideslip drops → grip returns).
+	# The sideslip-driven SUSTAIN only applies once we're actually drifting (see _update_drift_state),
+	# so incidental steering sideslip at speed never sheds rear grip — only an initiated drift does.
 	var ss := _sideslip_deg()
-	var slide := clampf((ss - tuning.drift_hold_deg) / 25.0, 0.0, 1.0)
-	if ss > tuning.drift_max_deg:
-		slide *= clampf(1.0 - (ss - tuning.drift_max_deg) / 20.0, 0.0, 1.0)  # regrip past the limit → recover
-	drift = maxf(drift, slide * (0.45 + 0.45 * _input_throttle))
+	if _drifting:
+		var slide := clampf((ss - tuning.drift_hold_deg) / 25.0, 0.0, 1.0)
+		if ss > tuning.drift_max_deg:
+			slide *= clampf(1.0 - (ss - tuning.drift_max_deg) / 20.0, 0.0, 1.0)  # regrip past the limit → recover
+		drift = maxf(drift, slide * (0.45 + 0.45 * _input_throttle))
 	# Speed gate: EVERY way of shedding rear grip (handbrake, trail-brake, AND the auto-sustain)
 	# fades out below drift_min_speed and is fully gone below drift_floor_speed — so the rear
 	# hooks back up at low speed and you simply can't drift/slide at a crawl (esp. on low-grip

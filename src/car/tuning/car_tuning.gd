@@ -39,6 +39,7 @@ class_name CarTuning extends Resource
 @export var drift_max_deg: float = 55.0   # sideslip beyond which the assist re-engages + rear re-grips to CATCH a spin (no full donut)
 @export var drift_floor_speed: float = 4.0  # m/s (~14 km/h): below this NO rear-grip shedding at all → can't drift/slide at a crawl
 @export var drift_min_speed: float = 12.0  # m/s (~43 km/h): drift fully available at/above; ramps in from drift_floor_speed → settles low-speed slides (esp. grass)
+@export var grip_loss_speed: float = 120.0  # m/s (~430 km/h): above this, sheer speed lets the rear go on its own (car gets loose). BELOW it, only braking-while-steering or the handbrake breaks grip — pure steering stays planted (grip-limited) like a real car. Lower it if you want high-speed cornering to get edgy sooner.
 @export var drift_grip_min: float = 0.35  # rear lateral grip ×mult when fully braking+steering / handbraking → breaks the rear loose
 @export var drift_scrub: float = 7.0  # m/s² of speed-scrub when fully sideways (90°). Scales with slide angle SQUARED past drift_hold_deg, so a shallow/clean drift keeps most speed and an overcooked sideways slide drags hard
 
