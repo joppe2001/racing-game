@@ -32,9 +32,11 @@ Mind the license: CC0 / public-domain is safest. Keep attribution notes here if 
 requires it.
 
 ## Current sources (added by the user)
-- `engine/rpm_{low,mid,high}.ogg` — three segments of "Mini Cooper S 2019 Gear Shift
-  Recording" across its first-gear rev sweep (low/mid/high RPM).
+- `engine/rpm_{low,mid,high}.ogg` — "Car 2 by Niayesh Nafisifar" (a steady-RPM engine loop),
+  ~4.5s, same clip on all three layers; pitched 0.85–1.8 by RPM in-game.
 - `wind.ogg` — "Wind Loop by Kevin Klang".
 - `tires/screech.ogg` — "Chrysler LHS Tire Squeal".
 > Verify each source's license before shipping and add proper attribution here if required.
-> The engine loops are arbitrary 2.5s cuts — re-trim to cleaner steady-RPM loops if they click.
+> A gear-shift / acceleration recording does NOT work as an engine loop — looping it replays
+> the rev-ups. Use a STEADY-RPM clip (like the current one). Distinct low/mid/high steady
+> loops would add richness over the single-clip setup.
