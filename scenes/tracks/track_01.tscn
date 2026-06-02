@@ -9,6 +9,7 @@
 [ext_resource type="Script" uid="uid://bmpuwdlkqq6jf" path="res://src/fx/skid_marks.gd" id="7_skid"]
 [ext_resource type="PackedScene" uid="uid://bhud000000001" path="res://src/ui/hud.tscn" id="8_hud"]
 [ext_resource type="Script" path="res://src/fx/tire_smoke.gd" id="9_smoke"]
+[ext_resource type="Script" path="res://src/fx/screen_fx.gd" id="10_screenfx"]
 
 [sub_resource type="ProceduralSkyMaterial" id="Sky_mat"]
 sky_horizon_color = Color(0.64, 0.66, 0.68, 1)
@@ -87,6 +88,10 @@ script = ExtResource("5_hood")
 
 [node name="BumperCamera" type="Camera3D" parent="CameraManager" unique_id=280844613]
 script = ExtResource("6_bumper")
+
+[node name="ScreenFX" type="CanvasLayer" parent="." unique_id=1128625850]
+script = ExtResource("10_screenfx")
+car_path = NodePath("../Car")
 
 [node name="HUD" parent="." unique_id=1128625849 instance=ExtResource("8_hud")]
 car_path = NodePath("../Car")
