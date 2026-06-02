@@ -10,6 +10,7 @@ const DEADZONE := 0.08
 const ANALOG_STEER_RATE := 30.0  # near-instant: an analog stick already provides the ramp, so don't add keyboard-rate lag
 
 var _tuning: CarTuning
+var _trigger_signed: Dictionary = {}  # axis → true once seen resting negative (a -1..1 trigger)
 
 # Smoothed driver commands, read by the car each tick.
 var throttle: float = 0.0
@@ -20,20 +21,31 @@ func _init(tuning: CarTuning) -> void:
 	_tuning = tuning
 
 func update(delta: float) -> void:
-	process_raw(delta,
-		Input.get_action_strength("throttle"),
-		Input.get_action_strength("brake"),
-		Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right"),
-		_stick_steer_active())
-
-# True when an analog stick is actively steering (past the deadzone) on any connected pad. The
-# stick's own travel is the ramp, so steering should track near-instantly instead of being
-# slewed at the keyboard smoothing rate (which would feel laggy on a controller).
-func _stick_steer_active() -> bool:
+	# Steering value comes from the actions (combines stick axis + keyboard correctly).
+	var raw_throttle := Input.get_action_strength("throttle")
+	var raw_brake := Input.get_action_strength("brake")
+	var raw_steer := Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right")
+	# Read pad triggers DIRECTLY so the FULL pull is analog throttle/brake, regardless of whether
+	# the controller reports triggers as 0..1 or -1..1 (the InputMap binding only catches the top
+	# half of a -1..1 trigger → feels barely-there). Keyboard still wins via max() when pressed.
+	var analog := false
 	for dev in Input.get_connected_joypads():
+		raw_throttle = maxf(raw_throttle, _read_trigger(JOY_AXIS_TRIGGER_RIGHT, Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_RIGHT)))
+		raw_brake = maxf(raw_brake, _read_trigger(JOY_AXIS_TRIGGER_LEFT, Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_LEFT)))
 		if absf(Input.get_joy_axis(dev, JOY_AXIS_LEFT_X)) > DEADZONE:
-			return true
-	return false
+			analog = true  # stick is steering → track near-instantly (its travel is the ramp)
+	process_raw(delta, raw_throttle, raw_brake, raw_steer, analog)
+
+# Normalize a raw trigger reading to 0..1 across its FULL physical travel. Pads report triggers
+# as either 0..1 (rest 0) or -1..1 (rest -1); we flag the signed kind the first time we see a
+# clearly-negative value (which happens immediately at rest on such a pad) and remap it so a
+# half-pull gives ~50% — not 0% as the naive binding would.
+func _read_trigger(axis: int, raw: float) -> float:
+	if raw < -0.1:
+		_trigger_signed[axis] = true
+	if _trigger_signed.get(axis, false):
+		return clampf((raw + 1.0) * 0.5, 0.0, 1.0)
+	return clampf(raw, 0.0, 1.0)
 
 # Shape raw [-1..1] inputs into smoothed commands. Split out from update() so the feel
 # math is verifiable without live Input. analog=true (controller stick) tracks near-instantly;
