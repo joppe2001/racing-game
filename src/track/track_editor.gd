@@ -18,6 +18,8 @@ var _track: Path3D
 var _cam: Camera3D
 var _markers: Node3D
 var _drag_idx: int = -1
+var _ramp_mode: bool = false
+var _mode_btn: Button
 var _marker_mesh: SphereMesh
 var _mat: StandardMaterial3D
 
@@ -51,17 +53,24 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				var w := _ground(mb.position)
-				var idx := _nearest(w)
-				if idx >= 0:
-					_drag_idx = idx
+				if _ramp_mode:
+					_track.call("add_ramp", w)
 				else:
-					_add_point(w)
+					var idx := _nearest(w)
+					if idx >= 0:
+						_drag_idx = idx
+					else:
+						_add_point(w)
 			else:
 				_drag_idx = -1
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			var idx := _nearest(_ground(mb.position))
-			if idx >= 0:
-				_delete_point(idx)
+			var w := _ground(mb.position)
+			if _ramp_mode:
+				_track.call("remove_ramp_near", w)
+			else:
+				var idx := _nearest(w)
+				if idx >= 0:
+					_delete_point(idx)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			_zoom(-1.0)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
@@ -158,11 +167,20 @@ func _build_ui() -> void:
 	box.position = Vector2(18, 18)
 	ui.add_child(box)
 	var help := Label.new()
-	help.text = "TRACK EDITOR\nLeft-click: add point\nDrag a dot: move\nRight-click a dot: delete\nScroll: zoom   Arrows: pan"
+	help.text = "TRACK EDITOR\nLeft-click: add (point or ramp)\nDrag a dot: move   Right-click: delete\nScroll: zoom   Arrows: pan"
 	box.add_child(help)
+	_mode_btn = Button.new()
+	_mode_btn.text = "Mode: POINTS"
+	_mode_btn.custom_minimum_size = Vector2(220, 34)
+	_mode_btn.pressed.connect(_toggle_mode)
+	box.add_child(_mode_btn)
 	_add_button(box, "Save", _save_track)
 	_add_button(box, "Test Drive  >", _test_drive)
 	_add_button(box, "Reset", _reset_track)
+
+func _toggle_mode() -> void:
+	_ramp_mode = not _ramp_mode
+	_mode_btn.text = "Mode: RAMPS (click=place jump)" if _ramp_mode else "Mode: POINTS"
 
 func _add_button(parent: Node, text: String, cb: Callable) -> void:
 	var b := Button.new()
@@ -173,6 +191,7 @@ func _add_button(parent: Node, text: String, cb: Callable) -> void:
 
 func _save_track() -> void:
 	_track.call("save_curve")
+	_track.call("save_ramps")
 
 func _test_drive() -> void:
 	_track.call("save_curve")

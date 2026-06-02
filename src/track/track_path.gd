@@ -22,10 +22,14 @@ extends Path3D
 @export_tool_button("Rebuild now") var _rebuild_btn := Callable(self, "_rebuild_all")
 
 const SAVE_PATH := "user://track_curve.res"
+const RAMP_PATH := "user://track_ramps.json"
+const RAMP_SCRIPT := preload("res://src/track/ramp.gd")
 
 var _gen: Node3D
 var _sig := ""
 var _samples: Array = []
+var _ramps_root: Node3D
+var _ramp_pos: Array = []   # Array[Vector3], ramp positions on the road (XZ)
 # gameplay (runtime only)
 var _lap: LapTimer
 var _car: Node
@@ -47,8 +51,69 @@ func _ready() -> void:
 	if curve == null or curve.point_count < 3:
 		_make_default_curve()
 	_rebuild_all()
+	_load_ramps()
+	_spawn_ramps()
 	if not Engine.is_editor_hint() and build_gameplay:
 		_setup_gameplay()
+
+# --- ramps (jumps) ------------------------------------------------------------
+func _load_ramps() -> void:
+	_ramp_pos.clear()
+	if not FileAccess.file_exists(RAMP_PATH):
+		return
+	var f := FileAccess.open(RAMP_PATH, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text())
+	if data is Array:
+		for e in data:
+			if e is Array and e.size() >= 2:
+				_ramp_pos.append(Vector3(float(e[0]), 0.0, float(e[1])))
+
+func _spawn_ramps() -> void:
+	if _ramps_root != null and is_instance_valid(_ramps_root):
+		_ramps_root.free()
+	_ramps_root = Node3D.new()
+	_ramps_root.name = "Ramps"
+	add_child(_ramps_root)
+	for p in _ramp_pos:
+		var r := StaticBody3D.new()
+		r.set_script(RAMP_SCRIPT)
+		_ramps_root.add_child(r)
+		r.global_transform = _oriented(_tangent_at(p), p)
+		r.call("build")
+
+func _tangent_at(pos: Vector3) -> Vector3:
+	var best := Vector3.FORWARD
+	var bd := INF
+	for s in _samples:
+		var d: float = (s.pos as Vector3).distance_squared_to(pos)
+		if d < bd:
+			bd = d
+			best = s.tan
+	return best
+
+func add_ramp(pos: Vector3) -> void:
+	_ramp_pos.append(Vector3(pos.x, 0.0, pos.z))
+	_spawn_ramps()
+
+func remove_ramp_near(pos: Vector3, radius: float = 12.0) -> void:
+	var bi := -1
+	var bd := radius * radius
+	for i in _ramp_pos.size():
+		var d := Vector2(_ramp_pos[i].x - pos.x, _ramp_pos[i].z - pos.z).length_squared()
+		if d < bd:
+			bd = d
+			bi = i
+	if bi >= 0:
+		_ramp_pos.remove_at(bi)
+		_spawn_ramps()
+
+func save_ramps() -> void:
+	var arr := []
+	for p in _ramp_pos:
+		arr.append([p.x, p.z])
+	var f := FileAccess.open(RAMP_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(arr))
 
 func save_curve() -> void:
 	if curve != null:
