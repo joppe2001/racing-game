@@ -7,6 +7,7 @@ class_name InputController extends RefCounted
 # deadzone guards stick drift. All feel constants come from the CarTuning resource.
 
 const DEADZONE := 0.08
+const ANALOG_STEER_RATE := 30.0  # near-instant: an analog stick already provides the ramp, so don't add keyboard-rate lag
 
 var _tuning: CarTuning
 
@@ -22,19 +23,31 @@ func update(delta: float) -> void:
 	process_raw(delta,
 		Input.get_action_strength("throttle"),
 		Input.get_action_strength("brake"),
-		Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right"))
+		Input.get_action_strength("steer_left") - Input.get_action_strength("steer_right"),
+		_stick_steer_active())
+
+# True when an analog stick is actively steering (past the deadzone) on any connected pad. The
+# stick's own travel is the ramp, so steering should track near-instantly instead of being
+# slewed at the keyboard smoothing rate (which would feel laggy on a controller).
+func _stick_steer_active() -> bool:
+	for dev in Input.get_connected_joypads():
+		if absf(Input.get_joy_axis(dev, JOY_AXIS_LEFT_X)) > DEADZONE:
+			return true
+	return false
 
 # Shape raw [-1..1] inputs into smoothed commands. Split out from update() so the feel
-# math is verifiable without live Input.
-func process_raw(delta: float, raw_throttle: float, raw_brake: float, raw_steer: float) -> void:
+# math is verifiable without live Input. analog=true (controller stick) tracks near-instantly;
+# keyboard uses the slower tuning rate so digital 0/1 input isn't twitchy.
+func process_raw(delta: float, raw_throttle: float, raw_brake: float, raw_steer: float, analog: bool = false) -> void:
 	# Throttle/brake ramp toward the raw target, releasing faster than they apply.
 	throttle = _ramp(throttle, raw_throttle, delta)
 	brake = _ramp(brake, raw_brake, delta)
 
-	# Steering: deadzone → curve (soft center) → rate smoothing.
+	# Steering: deadzone → curve (soft center) → rate smoothing (fast for stick, slow for keys).
 	var dz := _apply_deadzone(raw_steer)
 	var target := signf(dz) * pow(absf(dz), _tuning.steer_curve_exponent)
-	steer = move_toward(steer, target, _tuning.steer_smoothing_rate * delta)
+	var rate := ANALOG_STEER_RATE if analog else _tuning.steer_smoothing_rate
+	steer = move_toward(steer, target, rate * delta)
 
 func _ramp(current: float, target: float, delta: float) -> float:
 	var rate := _tuning.throttle_ramp_up if target > current else _tuning.throttle_ramp_down
