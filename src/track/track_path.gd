@@ -17,7 +17,11 @@ extends Path3D
 @export var asphalt_color: Color = Color(0.16, 0.17, 0.19)
 @export var car_path: NodePath                   # the car to spawn on the line + give respawns to
 @export var checkpoint_count: int = 4
+@export var build_gameplay: bool = true          # off in the editor scene (no car/laps while editing)
+@export var use_saved_curve: bool = true         # at runtime, load the in-game editor's saved track if present
 @export_tool_button("Rebuild now") var _rebuild_btn := Callable(self, "_rebuild_all")
+
+const SAVE_PATH := "user://track_curve.res"
 
 var _gen: Node3D
 var _sig := ""
@@ -36,11 +40,22 @@ var _dash_mesh: BoxMesh
 var _kerb_mesh: BoxMesh
 
 func _ready() -> void:
-	if curve == null or curve.point_count < 2:
+	if not Engine.is_editor_hint() and use_saved_curve and ResourceLoader.exists(SAVE_PATH):
+		var saved := ResourceLoader.load(SAVE_PATH)
+		if saved is Curve3D:
+			curve = saved
+	if curve == null or curve.point_count < 3:
 		_make_default_curve()
 	_rebuild_all()
-	if not Engine.is_editor_hint():
+	if not Engine.is_editor_hint() and build_gameplay:
 		_setup_gameplay()
+
+func save_curve() -> void:
+	if curve != null:
+		ResourceSaver.save(curve, SAVE_PATH)
+
+func rebuild() -> void:   # public: the editor calls this after changing points
+	_rebuild_all()
 
 func _process(_delta: float) -> void:
 	if not Engine.is_editor_hint():
@@ -53,6 +68,11 @@ func _process(_delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if _lap != null:
 		_lap.update(delta)
+
+func _unhandled_input(event: InputEvent) -> void:
+	# While driving, Esc jumps to the track editor.
+	if not Engine.is_editor_hint() and build_gameplay and event.is_action_pressed("ui_cancel"):
+		get_tree().change_scene_to_file("res://scenes/tracks/track_editor.tscn")
 
 func lap_timer() -> LapTimer:
 	return _lap
@@ -74,22 +94,40 @@ func _rebuild_all() -> void:
 	_build_markings(_samples)
 	_build_kerbs(_samples)
 
-# [{pos, tan}] sampled evenly along the baked curve (closed loop via wrap).
+# [{pos, tan}] along a CLOSED Catmull-Rom spline through the curve's POINT POSITIONS (handles are
+# ignored — so the track is defined purely by where the points are, which makes click-editing
+# trivial and guarantees a closed loop with no gap).
 func _sample() -> Array:
 	var out: Array = []
-	var length := curve.get_baked_length()
-	if length < sample_step * 3.0:
+	if curve == null or curve.point_count < 3:
 		return out
-	var n := maxi(12, int(length / sample_step))
+	var n := curve.point_count
+	var P: Array = []
 	for i in n:
-		var d := length * float(i) / float(n)
-		var p: Vector3 = curve.sample_baked(d)
-		var p2: Vector3 = curve.sample_baked(fmod(d + 1.0, length))
-		var t := p2 - p
+		P.append(curve.get_point_position(i))
+	var positions: Array = []
+	for i in n:
+		var p0: Vector3 = P[(i - 1 + n) % n]
+		var p1: Vector3 = P[i]
+		var p2: Vector3 = P[(i + 1) % n]
+		var p3: Vector3 = P[(i + 2) % n]
+		var steps := maxi(1, int(ceil(p1.distance_to(p2) / sample_step)))
+		for s in steps:
+			positions.append(_catmull(p0, p1, p2, p3, float(s) / float(steps)))
+	var m := positions.size()
+	for j in m:
+		var a: Vector3 = positions[j]
+		var b: Vector3 = positions[(j + 1) % m]
+		var t := b - a
 		t.y = 0.0
 		t = t.normalized() if t.length() > 0.001 else Vector3.FORWARD
-		out.append({"pos": p, "tan": t})
+		out.append({"pos": a, "tan": t})
 	return out
+
+func _catmull(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
+	var t2 := t * t
+	var t3 := t2 * t
+	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 
 func _build_road(s: Array) -> void:
 	var st := SurfaceTool.new()
@@ -269,22 +307,17 @@ func _respawn_at(idx: int) -> Transform3D:
 func _signature() -> String:
 	if curve == null:
 		return ""
-	var s := "%d|%.2f|%.2f|%.2f" % [curve.point_count, road_width, sample_step, kerb_min_turn_deg]
+	var s := "%d|%.2f|%.2f" % [curve.point_count, road_width, sample_step]
 	for i in curve.point_count:
-		s += str(curve.get_point_position(i)) + str(curve.get_point_in(i)) + str(curve.get_point_out(i))
+		s += str(curve.get_point_position(i))
 	return s
 
-# A smooth closed default loop (rounded, racetrack-ish) so there's something to drive/edit.
+# A smooth closed default loop (rounded stadium) so there's something to drive/edit. Points only —
+# the Catmull-Rom sampler smooths through them.
 func _make_default_curve() -> void:
 	var c := Curve3D.new()
-	var ax := 95.0
-	var az := 150.0
-	var k := 0.5523  # cubic-Bezier circle approximation
-	var pos := [Vector3(ax, 0, 0), Vector3(0, 0, az), Vector3(-ax, 0, 0), Vector3(0, 0, -az), Vector3(ax, 0, 0)]
-	var ih := [Vector3(0, 0, -az * k), Vector3(ax * k, 0, 0), Vector3(0, 0, az * k), Vector3(-ax * k, 0, 0), Vector3(0, 0, -az * k)]
-	var oh := [Vector3(0, 0, az * k), Vector3(-ax * k, 0, 0), Vector3(0, 0, -az * k), Vector3(ax * k, 0, 0), Vector3(0, 0, az * k)]
-	for i in pos.size():
-		c.add_point(pos[i], ih[i], oh[i])
+	for p in [Vector3(90, 0, 130), Vector3(90, 0, -110), Vector3(20, 0, -175), Vector3(-90, 0, -130), Vector3(-90, 0, 110), Vector3(-20, 0, 175)]:
+		c.add_point(p)
 	curve = c
 
 func _ensure_resources() -> void:
