@@ -9,8 +9,10 @@ extends Camera3D
 
 @export var follow_distance: float = 5.5
 @export var min_behind: float = 3.0        # hard floor: the cam is never allowed closer/in-front than this many metres behind the car (guards the feed-forward under hard braking)
-@export var follow_height: float = 2.3
+@export var follow_height: float = 2.3     # initial/fallback height; in motion the height is derived from distance (see height_tangent)
 @export var look_height: float = 1.0
+@export var height_tangent: float = 0.24   # cam vertical drop per metre of horizontal distance → a ~CONSTANT look-down angle (~13°). Height tracks distance, so the brake dive-in just gets CLOSER instead of tilting the cam down.
+@export var brake_tilt: float = 0.25       # metres the look point drops at hard braking → a SLIGHT downward tilt on top of getting closer
 @export var position_smooth: float = 7.0   # rate /s for the chase position (lower = more spring/lag → weightier, TM-like)
 @export var look_smooth: float = 8.0       # eases the look point (≥ position_smooth so we don't see the car's back)
 @export var yaw_lead: float = 1.5          # metres the look point leads the steering (kept modest so the car stays centred)
@@ -86,7 +88,7 @@ func _process(delta: float) -> void:
 	# cam directly behind the car — so distance stays precise but the car never slides off to the
 	# side of the frame during a drift (where velocity points well away from the heading).
 	var vel_ff := fwd * (fwd_speed / position_smooth)
-	var desired := car_pos - fwd * dist + Vector3.UP * follow_height + vel_ff
+	var desired := car_pos - fwd * dist + Vector3.UP * follow_height + vel_ff  # height refined from distance after the clamp
 
 	if not _initialized:
 		_base_pos = desired
@@ -102,13 +104,26 @@ func _process(delta: float) -> void:
 	if fwd_comp > -min_behind:
 		_base_pos -= fwd * (fwd_comp + min_behind)
 
+	# Height tracks horizontal distance → the look-down angle stays ~constant, so the brake dive-in
+	# just brings the cam CLOSER instead of tilting it down. (A slight brake tilt is added below.)
+	var horiz_off := _base_pos - car_pos
+	horiz_off.y = 0.0
+	_base_pos.y = car_pos.y + look_height + horiz_off.length() * height_tangent
+
 	# Look point leads into the turn (toward the steered direction), scaled by speed sign.
 	var horiz_right := fwd.cross(Vector3.UP).normalized()  # car's right on the ground plane
 	# steer_input: +1 = left, so leading left means moving the point along -right. The steer is
 	# eased (lead_smooth) so the cam swings into a turn gradually instead of snapping with input.
 	_lead_steer = lerpf(_lead_steer, _steer(), 1.0 - exp(-lead_smooth * delta))
 	var lead := -horiz_right * (_lead_steer * yaw_lead * signf(fwd_speed))
-	var look_target := car_pos + Vector3.UP * look_height + lead
+	# Slight downward tilt under braking (mostly we just get closer): drop the look point a touch.
+	var brake_amt := clampf(-_accel / 20.0, 0.0, 1.0)
+	# Feed-forward the look point by the car's horizontal velocity too, so it sits ON the car at any
+	# speed (no lag) → stable framing and a steady look-down angle instead of speed-driven pitch swings.
+	var look_ff: Vector3 = _target.linear_velocity
+	look_ff.y = 0.0
+	look_ff /= look_smooth
+	var look_target := car_pos + Vector3.UP * (look_height - brake_tilt * brake_amt) + lead + look_ff
 	_look_point = _look_point.lerp(look_target, 1.0 - exp(-look_smooth * delta))
 
 	# Shake offset (world space): subtle in normal driving, grows with cornering G + bumps.
