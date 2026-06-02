@@ -17,6 +17,9 @@ const DRIVE_AXLE_ALL := 2
 const AIR_DENSITY := 1.225  # kg/m³ at sea level
 const STICTION_SPEED := 0.6   # m/s (~2 km/h): below this, with no throttle/brake, a parked car's residual creep + yaw jitter is bled off so it sits dead still (the tire model is numerically stiff near zero slip and otherwise buzzes 0↔1 km/h)
 const STICTION_DAMP := 0.35    # fraction of the residual horizontal + angular velocity removed per physics tick while stictioned
+const IMPACT_G := 8.0          # one-tick deceleration (g) that counts as a crash → brief hit-stop (Phase 16)
+const HITSTOP_TIME := 0.06     # seconds of near-freeze on a hard impact (the tactile "crunch")
+const HITSTOP_SCALE := 0.04    # Engine.time_scale during the freeze
 
 @export var tuning: CarTuning
 
@@ -31,6 +34,8 @@ var _input_steer: float = 0.0  # +1 = full left, -1 = full right
 var _input_handbrake: float = 0.0
 var _external_input_active: bool = false
 var _drifting: bool = false  # true only during an INTENTIONAL drift (brake+steer / handbrake) or above grip_loss_speed; gates rear-grip shedding, countersteer-unlock, and assist-fade so pure steering stays planted
+var _prev_speed: float = 0.0
+var _hitstopping: bool = false
 
 var _input: InputController
 var _spawn_transform: Transform3D  # restored by the reset_car action (Phase 13: checkpoints)
@@ -112,6 +117,7 @@ func _physics_process(delta: float) -> void:
 		_input_brake = _input.brake
 		_input_steer = _input.steer
 		_input_handbrake = Input.get_action_strength("handbrake")
+	_check_impact_hitstop(delta)
 	_update_drift_state()
 	_apply_steering()
 	_update_drivetrain(delta)
@@ -253,6 +259,22 @@ func _apply_steering() -> void:
 	var angle := lerpf(base_angle, full_lock, slide)
 	_wheel_fl.rotation.y = angle
 	_wheel_fr.rotation.y = angle
+
+func _check_impact_hitstop(delta: float) -> void:
+	# Phase 16: a hard crash (one-tick deceleration past IMPACT_G, while actually moving) briefly
+	# slows time for a tactile "crunch", then snaps back. The restore timer ignores time_scale so
+	# it fires in real time even while the world is near-frozen. Global time_scale = single-car OK.
+	var speed := linear_velocity.length()
+	var decel := (_prev_speed - speed) / maxf(delta, 0.0001)
+	if not _hitstopping and _prev_speed > 8.0 and decel > IMPACT_G * 9.81:
+		_hitstopping = true
+		Engine.time_scale = HITSTOP_SCALE
+		get_tree().create_timer(HITSTOP_TIME, true, false, true).timeout.connect(_end_hitstop)
+	_prev_speed = speed
+
+func _end_hitstop() -> void:
+	Engine.time_scale = 1.0
+	_hitstopping = false
 
 func _update_drift_state() -> void:
 	# Decide whether we're in an INTENTIONAL drift. Pure steering must never break the rear loose
