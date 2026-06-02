@@ -59,7 +59,7 @@ class_name CarTuning extends Resource
 @export var reverse_ratio: float = 3.2
 @export var final_drive: float = 3.7
 @export var drivetrain_efficiency: float = 0.9
-@export var shift_time: float = 0.15           # torque interrupted this long per shift
+@export var shift_time: float = 0.3            # torque interrupted this long per shift (felt power cut + rpm flare)
 @export var automatic_transmission: bool = true
 @export var auto_upshift_rpm_frac: float = 0.9    # of redline
 @export var auto_downshift_rpm_frac: float = 0.3

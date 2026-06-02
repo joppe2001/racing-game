@@ -197,7 +197,7 @@ func _update_drivetrain(delta: float) -> void:
 	var pairs := _driven_pairs()
 	var ratio := _transmission.ratio()
 	var wheel_rpm := _avg_driven_omega(pairs) * 60.0 / TAU
-	_engine.set_rpm(wheel_rpm * ratio * tuning.final_drive, ratio != 0.0, _input_throttle, delta)
+	_engine.set_rpm(wheel_rpm * ratio * tuning.final_drive, ratio != 0.0, _input_throttle, delta, _transmission.is_shifting())
 	# Auto-shift on a ROAD-SPEED-derived rpm (ideal no-slip wheel speed), not the engine
 	# rpm — otherwise launch wheelspin spikes the engine to redline and the box hunts.
 	var road_speed := linear_velocity.dot(-global_transform.basis.z)

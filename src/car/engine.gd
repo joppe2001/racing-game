@@ -6,7 +6,9 @@ class_name CarEngine extends RefCounted
 # toward a throttle target. Torque = throttle · peak · curve(rpm/redline). Hitting the
 # redline triggers a brief fuel cut (the "burble") via rev_limit_cut_time.
 
-const FREE_REV_RATE := 6000.0  # rpm/s the engine chases its target while in neutral
+const FREE_REV_RATE := 6000.0      # rpm/s the engine chases its target while in neutral
+const ENGAGE_RATE := 16000.0       # rpm/s rpm tracks the wheels when the clutch is in (fast, but smooths re-engage)
+const SHIFT_SPINDOWN_RATE := 9000.0  # rpm/s the engine flares DOWN while the clutch is out mid-shift
 
 var _tuning: CarTuning
 var rpm: float = 0.0
@@ -16,10 +18,16 @@ func _init(tuning: CarTuning) -> void:
 	_tuning = tuning
 	rpm = tuning.idle_rpm
 
-# Update rpm from the drivetrain. in_gear locks rpm to wheel speed; neutral free-revs.
-func set_rpm(wheel_derived_rpm: float, in_gear: bool, throttle: float, delta: float) -> void:
-	if in_gear:
-		rpm = clampf(absf(wheel_derived_rpm), _tuning.idle_rpm, _tuning.redline_rpm)
+# Update rpm from the drivetrain. While shifting the clutch is out so the engine flares down
+# toward a free-rev value (felt/heard as the shift); engaged in gear it tracks wheel speed
+# (smoothed, so re-engaging the new gear glides instead of snapping); neutral free-revs.
+func set_rpm(wheel_derived_rpm: float, in_gear: bool, throttle: float, delta: float, shifting: bool) -> void:
+	if shifting:
+		var coast := _tuning.idle_rpm + clampf(throttle, 0.0, 1.0) * 1800.0
+		rpm = move_toward(rpm, coast, SHIFT_SPINDOWN_RATE * delta)
+	elif in_gear:
+		var target := clampf(absf(wheel_derived_rpm), _tuning.idle_rpm, _tuning.redline_rpm)
+		rpm = move_toward(rpm, target, ENGAGE_RATE * delta)
 	else:
 		var target := lerpf(_tuning.idle_rpm, _tuning.redline_rpm, clampf(throttle, 0.0, 1.0))
 		rpm = move_toward(rpm, target, FREE_REV_RATE * delta)
