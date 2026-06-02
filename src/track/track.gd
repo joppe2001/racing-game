@@ -146,22 +146,29 @@ func _build_markings() -> void:
 	_multimesh(_edge_mesh, _line_mat, edge_x)
 	_multimesh(_dash_mesh, _line_mat, dash_x)
 
-# Red/white kerbs along both edges of the corner (arc) sections, alternating per segment.
+# Raised red/white kerbs along both edges of the corner (arc) sections. Each 6 m centreline
+# segment is subdivided into ~1 m blocks that alternate colour → a proper rumble-strip kerb.
 func _build_kerbs() -> void:
 	var n := _centerline.size()
 	var red_x: Array[Transform3D] = []
 	var white_x: Array[Transform3D] = []
-	var edge := road_width * 0.5 + 0.25
+	var edge := road_width * 0.5 + 0.35
+	var lift := Vector3.UP * 0.06   # block is 0.12 tall → sits on the road, raised a touch
+	var counter := 0
 	for i in n:
 		if not bool(_corner[i]):
 			continue
-		var p: Vector3 = _centerline[i].pos
-		var t: Vector3 = _centerline[i].tangent
+		var a: Vector3 = _centerline[i].pos
+		var b: Vector3 = _centerline[(i + 1) % n].pos
+		var t: Vector3 = (b - a).normalized()
 		var r: Vector3 = t.cross(Vector3.UP).normalized()
-		var lift := Vector3.UP * 0.04
-		var arr: Array = red_x if (i % 2 == 0) else white_x
-		arr.append(_oriented(t, p + r * edge + lift))
-		arr.append(_oriented(t, p - r * edge + lift))
+		var blocks := maxi(1, int(round(a.distance_to(b) / 1.0)))  # ~1 m blocks
+		for j in blocks:
+			var p: Vector3 = a.lerp(b, (float(j) + 0.5) / float(blocks))
+			var arr: Array = red_x if (counter % 2 == 0) else white_x
+			arr.append(_oriented(t, p + r * edge + lift))
+			arr.append(_oriented(t, p - r * edge + lift))
+			counter += 1
 	_multimesh(_kerb_mesh, _kerb_red, red_x)
 	_multimesh(_kerb_mesh, _kerb_white, white_x)
 
@@ -280,4 +287,4 @@ func _make_resources() -> void:
 	_dash_mesh = BoxMesh.new()
 	_dash_mesh.size = Vector3(0.22, 0.04, segment_spacing * 0.5)    # centre dash
 	_kerb_mesh = BoxMesh.new()
-	_kerb_mesh.size = Vector3(0.7, 0.1, segment_spacing)            # corner kerb block
+	_kerb_mesh.size = Vector3(0.8, 0.12, 0.9)                       # raised ~1 m kerb block (alternates red/white → rumble strip)
