@@ -235,15 +235,30 @@ func _place_gate(area: Area3D, center_idx: int, color: Color) -> void:
 	box.size = Vector3(road_width, 4.0, 1.5)  # spans the road, thin along the track
 	col.shape = box
 	area.add_child(col)
-	var marker := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(road_width, 4.0, 0.4)
-	marker.mesh = bm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	marker.material_override = mat
-	area.add_child(marker)
+	# Visual: a GANTRY (two side posts + a top banner) instead of a translucent wall — reads as
+	# track furniture and doesn't block the view down the road. The area's origin is 2 m up, so
+	# child Y is relative to that (posts span world y≈0→5, banner sits at world y≈5).
+	var post_mesh := BoxMesh.new()
+	post_mesh.size = Vector3(0.3, 5.0, 0.3)
+	var post_mat := StandardMaterial3D.new()
+	post_mat.albedo_color = Color(0.82, 0.83, 0.86, 1.0)
+	post_mat.roughness = 0.6
+	for sx in [-1.0, 1.0]:
+		var post := MeshInstance3D.new()
+		post.mesh = post_mesh
+		post.material_override = post_mat
+		post.position = Vector3(sx * (road_width * 0.5 + 0.25), 0.5, 0.0)
+		area.add_child(post)
+	var bar := MeshInstance3D.new()
+	var bar_mesh := BoxMesh.new()
+	bar_mesh.size = Vector3(road_width + 1.0, 0.6, 0.5)
+	bar.mesh = bar_mesh
+	var bar_mat := StandardMaterial3D.new()
+	bar_mat.albedo_color = Color(color.r, color.g, color.b, 1.0)  # opaque banner in the gate's colour
+	bar_mat.roughness = 0.5
+	bar.material_override = bar_mat
+	bar.position = Vector3(0.0, 3.0, 0.0)
+	area.add_child(bar)
 
 # A respawn pose on the road at a centerline index, facing the track direction.
 func _respawn_at(idx: int) -> Transform3D:
