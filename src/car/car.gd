@@ -114,6 +114,7 @@ func _physics_process(delta: float) -> void:
 	_apply_arb(_wheel_fl, _wheel_fr, tuning.front_arb_stiffness)
 	_apply_arb(_wheel_rl, _wheel_rr, tuning.rear_arb_stiffness)
 	_apply_aero()
+	_apply_drift_scrub()
 	_apply_upright_assist()
 	_apply_stability_assist()
 
@@ -179,6 +180,25 @@ func _reset_to_spawn() -> void:
 	angular_velocity = Vector3.ZERO
 	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
 		w.reset_spin()
+
+func _apply_drift_scrub() -> void:
+	# Sliding sideways scrubs speed — the more sideways, the harder it drags. A clean, shallow
+	# drift (near drift_hold_deg) costs almost nothing; an overcooked sideways slide bleeds speed
+	# fast. The decel opposes horizontal velocity and scales with the slide angle past the clean
+	# threshold, SQUARED — so good slides keep most of their speed and bad ones don't. This is
+	# what makes a tidy drift fast and a sloppy one slow (Trackmania feel). Grounded only.
+	var hv := linear_velocity
+	hv.y = 0.0
+	if hv.length() < 3.0:
+		return
+	if not (_wheel_fl._grounded or _wheel_fr._grounded or _wheel_rl._grounded or _wheel_rr._grounded):
+		return
+	var ss := _sideslip_deg()
+	if ss <= tuning.drift_hold_deg:
+		return  # below the clean-drift threshold (and all normal cornering) → no scrub
+	var over := clampf((ss - tuning.drift_hold_deg) / (90.0 - tuning.drift_hold_deg), 0.0, 1.0)
+	var decel := tuning.drift_scrub * over * over  # m/s²; squared → reward clean slides, punish big ones
+	apply_central_force(-hv.normalized() * mass * decel)
 
 func _apply_aero() -> void:
 	var v := linear_velocity

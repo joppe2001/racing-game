@@ -40,6 +40,7 @@ class_name CarTuning extends Resource
 @export var drift_floor_speed: float = 4.0  # m/s (~14 km/h): below this NO rear-grip shedding at all → can't drift/slide at a crawl
 @export var drift_min_speed: float = 12.0  # m/s (~43 km/h): drift fully available at/above; ramps in from drift_floor_speed → settles low-speed slides (esp. grass)
 @export var drift_grip_min: float = 0.35  # rear lateral grip ×mult when fully braking+steering / handbraking → breaks the rear loose
+@export var drift_scrub: float = 7.0  # m/s² of speed-scrub when fully sideways (90°). Scales with slide angle SQUARED past drift_hold_deg, so a shallow/clean drift keeps most speed and an overcooked sideways slide drags hard
 
 # Tires (Phase 5)
 @export var tire_model: TireModel
