@@ -121,9 +121,13 @@ func _apply_stability_assist() -> void:
 	# Yaw-rate assist: nudge the actual yaw rate toward the rate the steering is asking for
 	# (bicycle model: yaw = v·tan(δ)/wheelbase). If the car is under-rotating (understeer) it
 	# adds yaw to help turn-in; if it's over-rotating (slide / weave wobble) it damps it.
-	# Either way it never fights the commanded turn. Braking RELEASES it (and the handbrake
-	# disables it outright) so trail-braking / handbrake step the rear out for a drift.
+	# Either way it never fights the commanded turn. Braking RELEASES it and the handbrake
+	# disables it. It also fades as sideslip grows, so once you're actually sliding the drift
+	# HOLDS (you control it with countersteer) instead of being snapped straight — but small
+	# wobbles / weaves (low sideslip) stay fully damped and planted.
 	var release := clampf(1.0 - _input_brake / tuning.brake_drift_release, 0.0, 1.0)
+	var slide_fade := clampf(1.0 - (_sideslip_deg() - tuning.drift_hold_deg) / 18.0, 0.0, 1.0)
+	release = minf(release, slide_fade)
 	if tuning.stability_assist <= 0.0 or _input_handbrake > 0.1 or release <= 0.01:
 		return
 	var fwd := -global_transform.basis.z
@@ -181,14 +185,27 @@ func _apply_aero() -> void:
 	apply_central_force(-global_transform.basis.y * down_mag)
 
 func _apply_steering() -> void:
-	# Rotate the front wheel nodes about their local Y. Pure-Y rotation keeps the
-	# suspension ray vertical (up is unchanged); only forward/right swing, so the
-	# wheel reads its own steered heading off global_transform. +steer = left.
-	# Lock eases off with speed (shared helper) so both live and testbench input turn
-	# by the same angle at a given speed; smoothing/curve already applied upstream.
-	var angle := InputController.steer_angle_rad(_input_steer, linear_velocity.length(), tuning)
+	# Rotate the front wheel nodes about their local Y (pure-Y keeps the suspension ray
+	# vertical). Grip-limited base angle uses FORWARD speed (so a sideways slide, which has
+	# lower forward speed, frees up lock). When actually sliding, blend toward the full
+	# mechanical lock so you can countersteer and HOLD a drift (controllable, Trackmania-style).
+	var fwd_speed := absf(linear_velocity.dot(-global_transform.basis.z))
+	var base_angle := InputController.steer_angle_rad(_input_steer, fwd_speed, tuning)
+	var full_lock := _input_steer * deg_to_rad(tuning.steer_max_angle_lowspeed_deg)
+	var slide := clampf((_sideslip_deg() - tuning.drift_countersteer_deg) / 25.0, 0.0, 1.0)
+	var angle := lerpf(base_angle, full_lock, slide)
 	_wheel_fl.rotation.y = angle
 	_wheel_fr.rotation.y = angle
+
+# Horizontal angle (deg) between the car's heading and its velocity — how sideways it is.
+func _sideslip_deg() -> float:
+	var v := linear_velocity
+	v.y = 0.0
+	if v.length() < 2.0:
+		return 0.0
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	return rad_to_deg(absf(fwd.normalized().signed_angle_to(v.normalized(), Vector3.UP)))
 
 func _update_drivetrain(delta: float) -> void:
 	# Engine ⇄ wheels are coupled through the gearbox: wheel speed sets engine rpm,
@@ -226,6 +243,19 @@ func _update_drivetrain(delta: float) -> void:
 	# Handbrake locks the REAR only → rear loses grip → the back swings out (drift).
 	_wheel_rl.brake_torque = rear_brake + handbrake
 	_wheel_rr.brake_torque = rear_brake + handbrake
+	# Drift trigger: braking-WHILE-steering (or handbrake) sheds rear lateral grip so the back
+	# breaks loose into a controllable slide — proportional to input, and zero when braking
+	# straight (no steer) so straight-line braking stays planted. This is what actually makes
+	# the car drift now that overall grip is high enough to resist a brake-only slide.
+	var drift := clampf(_input_brake * absf(_input_steer) * 1.5 + _input_handbrake, 0.0, 1.0)
+	# Sustain: while already sliding, keep the rear loose so the drift HOLDS — more under
+	# throttle (power-oversteer keeps it out), so you maintain it on the gas + countersteer,
+	# and lifting/straightening lets the rear hook back up (sideslip drops → grip returns).
+	var slide := clampf((_sideslip_deg() - tuning.drift_hold_deg) / 25.0, 0.0, 1.0)
+	drift = maxf(drift, slide * (0.45 + 0.45 * _input_throttle))
+	var rear_lat := lerpf(tuning.rear_grip_balance, tuning.drift_grip_min, drift)
+	_wheel_rl.lat_grip_scale = rear_lat
+	_wheel_rr.lat_grip_scale = rear_lat
 	if pairs.is_empty():
 		return
 	# Engine + gearbox rotational inertia reflected to each driven wheel through the
