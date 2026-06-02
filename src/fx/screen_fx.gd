@@ -16,18 +16,20 @@ extends CanvasLayer
 
 var _car: Node
 var _mat: ShaderMaterial
+var _rect: ColorRect
 var _intensity: float = 0.0
 
 func _ready() -> void:
 	_car = get_node_or_null(car_path)
 	layer = 0
-	var rect := ColorRect.new()
-	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rect = ColorRect.new()
+	_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mat = ShaderMaterial.new()
 	_mat.shader = load("res://src/fx/speed_fx.gdshader")
-	rect.material = _mat
-	add_child(rect)
+	_rect.material = _mat
+	_rect.visible = false   # only shown once the FX actually engages (see _process)
+	add_child(_rect)
 
 func _process(delta: float) -> void:
 	if not enabled or _car == null or _mat == null:
@@ -35,4 +37,8 @@ func _process(delta: float) -> void:
 	var speed: float = _car.linear_velocity.length() if _car is RigidBody3D else 0.0
 	var target := clampf((speed - fx_start_speed) / maxf(fx_full_speed - fx_start_speed, 1.0), 0.0, 1.0)
 	_intensity = lerpf(_intensity, target, 1.0 - exp(-smoothing * delta))
+	# Only draw the full-screen pass when the FX is actually active — at low speed the overlay is
+	# hidden entirely, so normal driving is never touched by it.
+	if _rect != null:
+		_rect.visible = _intensity > 0.005
 	_mat.set_shader_parameter("intensity", _intensity)
