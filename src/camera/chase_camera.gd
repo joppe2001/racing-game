@@ -10,11 +10,14 @@ extends Camera3D
 @export var position_smooth: float = 8.0   # rate /s for the chase position
 @export var look_smooth: float = 12.0      # faster than position so we don't see the car's back
 @export var yaw_lead: float = 2.0          # metres the look point leads the steering
-@export var base_fov: float = 75.0
+@export var base_fov: float = 80.0
 @export var max_fov: float = 95.0
 @export var speed_for_max_fov: float = 75.0  # m/s (~ top speed)
+@export var velocity_follow: float = 0.75  # cam tracks travel direction vs the car's nose at speed (0 = nose, 1 = pure velocity) → slides/drifts stay readable instead of whipping with the yaw
+@export var velocity_follow_speed: float = 10.0  # m/s at which velocity-follow reaches full weight
 @export var shake_frequency: float = 18.0
-@export var shake_max: float = 0.15
+@export var shake_max: float = 0.08
+@export var corner_shake: float = 0.35  # fraction of shake_max that steady cornering G adds (low = calm cam in corners; bumps still shake it)
 
 var _target: Node3D
 var _base_pos: Vector3
@@ -38,10 +41,21 @@ func _process(delta: float) -> void:
 		return
 	_time += delta
 
-	# Heading = car forward flattened to horizontal, so the cam never rolls with the car.
-	var fwd := -_target.global_transform.basis.z
-	fwd.y = 0.0
-	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	# Heading blends the car's nose with its DIRECTION OF TRAVEL (velocity), weighted by speed.
+	# So in a corner/drift the cam follows where you're GOING — staying locked on the racing line
+	# — instead of whipping around with the car's yaw, which reads as "hard" and hides the track.
+	var nose := -_target.global_transform.basis.z
+	nose.y = 0.0
+	nose = nose.normalized() if nose.length() > 0.01 else Vector3.FORWARD
+	var vel: Vector3 = _target.linear_velocity
+	vel.y = 0.0
+	var fwd := nose
+	if vel.length() > 1.0:
+		var vdir := vel.normalized()
+		var w := velocity_follow * clampf(vel.length() / velocity_follow_speed, 0.0, 1.0)
+		if vdir.dot(nose) < 0.0:
+			w = 0.0  # reversing → keep the nose so the cam doesn't flip around
+		fwd = nose.lerp(vdir, w).normalized()
 	var car_pos := _target.global_position
 	var desired := car_pos - fwd * follow_distance + Vector3.UP * follow_height
 
@@ -61,7 +75,7 @@ func _process(delta: float) -> void:
 	_look_point = _look_point.lerp(look_target, 1.0 - exp(-look_smooth * delta))
 
 	# Shake offset (world space): subtle in normal driving, grows with cornering G + bumps.
-	var shake_amp := lerpf(0.0, shake_max, clampf(_lateral_g() / 2.0, 0.0, 1.0)) + _roughness() * 0.05
+	var shake_amp := lerpf(0.0, shake_max, clampf(_lateral_g() / 3.0, 0.0, 1.0)) * corner_shake + _roughness() * 0.05
 	var nx := _noise_x.get_noise_1d(_time * shake_frequency)
 	var ny := _noise_y.get_noise_1d(_time * shake_frequency)
 	var shake := (horiz_right * nx + Vector3.UP * ny) * shake_amp
