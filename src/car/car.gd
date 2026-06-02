@@ -121,8 +121,10 @@ func _apply_stability_assist() -> void:
 	# Yaw-rate assist: nudge the actual yaw rate toward the rate the steering is asking for
 	# (bicycle model: yaw = v·tan(δ)/wheelbase). If the car is under-rotating (understeer) it
 	# adds yaw to help turn-in; if it's over-rotating (slide / weave wobble) it damps it.
-	# Either way it never fights the commanded turn. Disabled under handbrake → drift is free.
-	if tuning.stability_assist <= 0.0 or _input_handbrake > 0.1:
+	# Either way it never fights the commanded turn. Braking RELEASES it (and the handbrake
+	# disables it outright) so trail-braking / handbrake step the rear out for a drift.
+	var release := clampf(1.0 - _input_brake / tuning.brake_drift_release, 0.0, 1.0)
+	if tuning.stability_assist <= 0.0 or _input_handbrake > 0.1 or release <= 0.01:
 		return
 	var fwd := -global_transform.basis.z
 	var fwd_speed := linear_velocity.dot(fwd)
@@ -132,7 +134,7 @@ func _apply_stability_assist() -> void:
 	var wheelbase: float = absf(_wheel_fl.position.z - _wheel_rl.position.z)
 	var desired_yaw := fwd_speed * tan(steer_angle) / wheelbase
 	var excess := angular_velocity.y - desired_yaw
-	apply_torque(Vector3.UP * (-excess * tuning.stability_assist) * mass)
+	apply_torque(Vector3.UP * (-excess * tuning.stability_assist * release) * mass)
 
 func _apply_upright_assist() -> void:
 	# Right the chassis once it tilts past the threshold (arcade anti-rollover). Corrects
@@ -209,10 +211,12 @@ func _update_drivetrain(delta: float) -> void:
 	var axle_torque := eng_torque * ratio * tuning.final_drive * tuning.drivetrain_efficiency
 
 	# Brake bias front/rear (kept total torque ~constant). Rear-biased so the front keeps
-	# steering grip under braking → the car turns in / rotates instead of plowing straight.
+	# steering grip under braking. Braking WHILE STEERING boosts the rear brake so the back
+	# locks and steps out → trail-braking initiates a drift; straight braking stays balanced.
 	var brake_force: float = _input_brake * tuning.brake_torque_max
 	var front_brake: float = brake_force * tuning.brake_bias_front * 2.0
-	var rear_brake: float = brake_force * (1.0 - tuning.brake_bias_front) * 2.0
+	var rear_drift_boost := 1.0 + tuning.brake_drift_boost * absf(_input_steer)
+	var rear_brake: float = brake_force * (1.0 - tuning.brake_bias_front) * 2.0 * rear_drift_boost
 	var handbrake: float = _input_handbrake * tuning.handbrake_torque
 	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
 		w.drive_torque = 0.0

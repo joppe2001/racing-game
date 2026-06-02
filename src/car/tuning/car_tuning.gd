@@ -33,6 +33,7 @@ class_name CarTuning extends Resource
 # the trap the old steer-toward-velocity version fell into. Off under handbrake so drift is
 # unrestrained. Set stability_assist = 0 for pure physics (simulator feel).
 @export var stability_assist: float = 4.0
+@export var brake_drift_release: float = 0.7  # brake input at which the assist fully releases → braking initiates a drift
 
 # Tires (Phase 5)
 @export var tire_model: TireModel
@@ -40,6 +41,7 @@ class_name CarTuning extends Resource
 @export var brake_torque_max: float = 1000.0
 @export_range(0.1, 0.9) var brake_bias_front: float = 0.42  # <0.5 = rear-biased → braking keeps front grip (turns in, doesn't plow straight)
 @export var handbrake_torque: float = 4000.0      # rear-only lock for drift initiation
+@export var brake_drift_boost: float = 1.8        # extra rear brake per unit steer while braking → trail-braking drifts
 @export var rear_grip_balance: float = 1.0        # 1.0 = neutral/stable; <1 oversteers (drift via handbrake instead)
 @export_enum("Front", "Rear", "All") var drive_axle: int = 1
 
