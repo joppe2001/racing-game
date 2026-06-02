@@ -37,6 +37,7 @@ class_name CarTuning extends Resource
 @export var drift_countersteer_deg: float = 8.0  # sideslip beyond which steering blends to full lock (countersteer to hold a drift)
 @export var drift_hold_deg: float = 15.0  # sideslip beyond which the stability assist fades so the drift holds (below = planted)
 @export var drift_max_deg: float = 55.0   # sideslip beyond which the assist re-engages + rear re-grips to CATCH a spin (no full donut)
+@export var drift_min_speed: float = 7.0  # m/s below which drift mechanics fade out → slides settle/grip at low speed (no endless crawl-slide)
 @export var drift_grip_min: float = 0.35  # rear lateral grip ×mult when fully braking+steering / handbraking → breaks the rear loose
 
 # Tires (Phase 5)
