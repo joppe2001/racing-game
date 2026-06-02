@@ -51,7 +51,7 @@ func _setup_engine() -> void:
 		_engine.append(_make_player(layer, 10.0))
 
 func _update_engine(rpm: float, redline: float) -> void:
-	var pitch := lerpf(0.8, 2.3, clampf(rpm / redline, 0.0, 1.0))  # wide sweep so one steady loop covers idle→redline
+	var pitch := lerpf(0.85, 1.8, clampf(rpm / redline, 0.0, 1.0))  # sweep a real steady-RPM engine loop idle→redline
 	var muffle := 0.45 if Input.is_action_pressed("look_back") else 1.0
 	var weights := [
 		clampf(1.0 - rpm / 2500.0, 0.0, 1.0),                          # idle
