@@ -11,8 +11,9 @@ extends Camera3D
 @export var follow_height: float = 2.3
 @export var look_height: float = 1.0
 @export var position_smooth: float = 7.0   # rate /s for the chase position (lower = more spring/lag → weightier, TM-like)
-@export var look_smooth: float = 12.0      # faster than position so we don't see the car's back
+@export var look_smooth: float = 8.0       # eases the look point (≥ position_smooth so we don't see the car's back)
 @export var yaw_lead: float = 2.0          # metres the look point leads the steering
+@export var lead_smooth: float = 3.0       # rate /s the steer-lead eases in (low = the cam swings into turns smoothly, not instantly)
 @export var base_fov: float = 80.0
 @export var max_fov: float = 98.0
 @export var speed_for_max_fov: float = 75.0  # m/s (~ top speed)
@@ -35,6 +36,7 @@ var _base_pos: Vector3
 var _look_point: Vector3
 var _prev_fwd_speed: float = 0.0
 var _accel: float = 0.0   # smoothed forward acceleration (m/s²), drives the dolly + FOV punch
+var _lead_steer: float = 0.0   # smoothed steer for the look-lead, so the cam eases into turns
 var _noise_x: FastNoiseLite
 var _noise_y: FastNoiseLite
 var _time: float = 0.0
@@ -97,8 +99,10 @@ func _process(delta: float) -> void:
 
 	# Look point leads into the turn (toward the steered direction), scaled by speed sign.
 	var horiz_right := fwd.cross(Vector3.UP).normalized()  # car's right on the ground plane
-	# steer_input: +1 = left, so leading left means moving the point along -right.
-	var lead := -horiz_right * (_steer() * yaw_lead * signf(fwd_speed))
+	# steer_input: +1 = left, so leading left means moving the point along -right. The steer is
+	# eased (lead_smooth) so the cam swings into a turn gradually instead of snapping with input.
+	_lead_steer = lerpf(_lead_steer, _steer(), 1.0 - exp(-lead_smooth * delta))
+	var lead := -horiz_right * (_lead_steer * yaw_lead * signf(fwd_speed))
 	var look_target := car_pos + Vector3.UP * look_height + lead
 	_look_point = _look_point.lerp(look_target, 1.0 - exp(-look_smooth * delta))
 
