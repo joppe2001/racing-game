@@ -134,8 +134,9 @@ func _apply_stability_assist() -> void:
 		slide_fade = lerpf(1.0, 0.1, clampf((ss - tuning.drift_hold_deg) / maxf(tuning.drift_max_deg - tuning.drift_hold_deg, 1.0), 0.0, 1.0))
 	else:
 		slide_fade = clampf(0.1 + (ss - tuning.drift_max_deg) / 15.0, 0.0, 1.0)
-	# At low speed the assist stays fully on so a slide can't persist into a crawl.
-	slide_fade = lerpf(1.0, slide_fade, clampf(linear_velocity.length() / tuning.drift_min_speed, 0.0, 1.0))
+	# At low speed the assist stays fully on so a slide can't persist into a crawl. Same
+	# floor→min_speed ramp as the rear-grip gate below, so assist and grip recover together.
+	slide_fade = lerpf(1.0, slide_fade, _drift_speed_gate())
 	release = minf(release, slide_fade)
 	if tuning.stability_assist <= 0.0 or _input_handbrake > 0.1 or release <= 0.01:
 		return
@@ -216,6 +217,13 @@ func _sideslip_deg() -> float:
 	fwd.y = 0.0
 	return rad_to_deg(absf(fwd.normalized().signed_angle_to(v.normalized(), Vector3.UP)))
 
+# 0 below drift_floor_speed (rear fully grips → no drift at a crawl), ramping to 1 at
+# drift_min_speed (full drift available at corner speed). Shared by the rear-grip gate and the
+# stability-assist low-speed hold so they engage/release together.
+func _drift_speed_gate() -> float:
+	var span := maxf(tuning.drift_min_speed - tuning.drift_floor_speed, 0.1)
+	return clampf((linear_velocity.length() - tuning.drift_floor_speed) / span, 0.0, 1.0)
+
 func _update_drivetrain(delta: float) -> void:
 	# Engine ⇄ wheels are coupled through the gearbox: wheel speed sets engine rpm,
 	# engine torque (geared up) drives the wheels. Order: read wheel speed → set rpm →
@@ -264,8 +272,12 @@ func _update_drivetrain(delta: float) -> void:
 	var slide := clampf((ss - tuning.drift_hold_deg) / 25.0, 0.0, 1.0)
 	if ss > tuning.drift_max_deg:
 		slide *= clampf(1.0 - (ss - tuning.drift_max_deg) / 20.0, 0.0, 1.0)  # regrip past the limit → recover
-	slide *= clampf(linear_velocity.length() / tuning.drift_min_speed, 0.0, 1.0)  # no auto-slide at crawl speed
 	drift = maxf(drift, slide * (0.45 + 0.45 * _input_throttle))
+	# Speed gate: EVERY way of shedding rear grip (handbrake, trail-brake, AND the auto-sustain)
+	# fades out below drift_min_speed and is fully gone below drift_floor_speed — so the rear
+	# hooks back up at low speed and you simply can't drift/slide at a crawl (esp. on low-grip
+	# grass). Real corner-speed drifts (above drift_min_speed) are unaffected.
+	drift *= _drift_speed_gate()
 	var rear_lat := lerpf(tuning.rear_grip_balance, tuning.drift_grip_min, drift)
 	_wheel_rl.lat_grip_scale = rear_lat
 	_wheel_rr.lat_grip_scale = rear_lat
