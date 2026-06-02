@@ -24,6 +24,15 @@ var _mat: StandardMaterial3D
 func _ready() -> void:
 	_track = get_node_or_null(track_path) as Path3D
 	_cam = get_node_or_null(camera_path) as Camera3D
+	if _cam != null:
+		# Force the top-down ortho rig in code, so a stray editor save of the camera node can't
+		# break the view (which leaves you staring at grey sky).
+		_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+		_cam.size = 460.0
+		_cam.far = 4000.0
+		_cam.global_position = Vector3(0.0, 300.0, 0.0)
+		_cam.look_at(Vector3.ZERO, Vector3(0.0, 0.0, -1.0))
+		_cam.make_current()
 	_marker_mesh = SphereMesh.new()
 	_marker_mesh.radius = 2.4
 	_marker_mesh.height = 4.8

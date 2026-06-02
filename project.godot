@@ -19,6 +19,11 @@ config/description="Trackmania-inspired arcade racer with sim-grade feel."
 run/main_scene="res://scenes/tracks/track_path.tscn"
 config/features=PackedStringArray("4.6", "Forward Plus")
 
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+
 [autoload]
 
 Globals="*res://src/globals.gd"
