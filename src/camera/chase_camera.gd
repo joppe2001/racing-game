@@ -8,6 +8,7 @@ extends Camera3D
 # the target via set_target() (the manager).
 
 @export var follow_distance: float = 5.5
+@export var min_behind: float = 3.0        # hard floor: the cam is never allowed closer/in-front than this many metres behind the car (guards the feed-forward under hard braking)
 @export var follow_height: float = 2.3
 @export var look_height: float = 1.0
 @export var position_smooth: float = 7.0   # rate /s for the chase position (lower = more spring/lag → weightier, TM-like)
@@ -93,6 +94,13 @@ func _process(delta: float) -> void:
 		_initialized = true
 	else:
 		_base_pos = _base_pos.lerp(desired, 1.0 - exp(-position_smooth * delta))
+
+	# Never let the cam swing in FRONT of the car. The velocity feed-forward sizes its forward
+	# push by the current speed; under hard braking that push briefly out-runs the follow lag and
+	# the smoothed position can cross ahead of the car. Clamp it to stay at least min_behind back.
+	var fwd_comp := (_base_pos - car_pos).dot(fwd)   # > 0 means the cam is in front of the car
+	if fwd_comp > -min_behind:
+		_base_pos -= fwd * (fwd_comp + min_behind)
 
 	# Look point leads into the turn (toward the steered direction), scaled by speed sign.
 	var horiz_right := fwd.cross(Vector3.UP).normalized()  # car's right on the ground plane
