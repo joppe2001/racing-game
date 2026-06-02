@@ -30,3 +30,11 @@ the synth — the RPM crossfade + pitch shift do the rest.
 
 Mind the license: CC0 / public-domain is safest. Keep attribution notes here if a sound
 requires it.
+
+## Current sources (added by the user)
+- `engine/rpm_{low,mid,high}.ogg` — three segments of "Mini Cooper S 2019 Gear Shift
+  Recording" across its first-gear rev sweep (low/mid/high RPM).
+- `wind.ogg` — "Wind Loop by Kevin Klang".
+- `tires/screech.ogg` — "Chrysler LHS Tire Squeal".
+> Verify each source's license before shipping and add proper attribution here if required.
+> The engine loops are arbitrary 2.5s cuts — re-trim to cleaner steady-RPM loops if they click.
