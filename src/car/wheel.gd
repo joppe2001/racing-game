@@ -15,6 +15,7 @@ class_name Wheel extends Node3D
 #           ground pull differently and the car yaws off-road.
 
 const MIN_VEL_FOR_SLIP := 1.0  # plan task 5: min-velocity clamp avoids /0 in slip math
+const GRIP_SETTLE_SPEED := 1.5  # m/s: below this the skid sound/marks are gated off (squared, so it fades fast) — a near-stationary tire's slip angle is meaningless and would otherwise scream from rest jitter. The lateral force itself is settled via an anti-overshoot clamp (see below), not by fading grip.
 
 # Suspension
 @export var rest_length: float = 0.5
@@ -46,6 +47,7 @@ var _slip_ratio: float = 0.0
 var _slip_angle: float = 0.0
 var _long_force: float = 0.0
 var _lat_force: float = 0.0
+var _grip_settle: float = 0.0  # 0..1 low-speed lateral-grip fade (0 at standstill → no rest jitter / phantom skid)
 var _surface_type: int = SurfaceType.Type.ASPHALT  # cached for audio (Phase 12)
 
 func _ready() -> void:
@@ -127,6 +129,9 @@ func _physics_process(delta: float) -> void:
 
 	# Raw Pacejka forces, then clip the combined vector to the friction ellipse so
 	# longitudinal and lateral demand compete for the same grip (drift emerges here).
+	var planar_speed := sqrt(long_velocity * long_velocity + lat_velocity * lat_velocity)
+	_grip_settle = clampf(planar_speed / GRIP_SETTLE_SPEED, 0.0, 1.0)
+
 	var fx: float = 0.0
 	var fy: float = 0.0
 	if tire_model != null:
@@ -137,6 +142,14 @@ func _physics_process(delta: float) -> void:
 		# grip per axle (rear < 1 → the back steps out → drift).
 		fx *= scale * grip_mult
 		fy *= scale * grip_mult * lat_grip_scale
+		# Anti-overshoot clamp: near a standstill the slip-angle math is stiff (a tiny lateral
+		# wobble reads as a big slip angle → a large force that overshoots zero and oscillates —
+		# the at-rest jitter / phantom skid). Cap the lateral force at what can only ARREST the
+		# lateral slip velocity this step (≈ one wheel's share of the car's momentum), so it
+		# settles instead of buzzing. At any real speed lat_velocity is large enough that this
+		# ceiling sits well above the Pacejka force, so cornering grip is untouched.
+		var max_settle: float = absf(lat_velocity) * _body.mass * 0.25 / delta
+		fy = clampf(fy, -max_settle, max_settle)
 	_long_force = fx
 	_lat_force = fy
 
@@ -195,7 +208,10 @@ func skid_amount() -> float:
 		return 0.0
 	var longitudinal := clampf((absf(_slip_ratio) - SKID_SLIP_RATIO) / 0.5, 0.0, 1.0)
 	var lateral := clampf((absf(_slip_angle) - SKID_SLIP_ANGLE) / 0.4, 0.0, 1.0)
-	return maxf(longitudinal, lateral)
+	# Gate (squared) by the low-speed factor so a near-stationary car never screeches / lays
+	# marks — the slip-angle math is meaningless at a crawl and rest jitter would scream
+	# otherwise (see GRIP_SETTLE_SPEED).
+	return maxf(longitudinal, lateral) * _grip_settle * _grip_settle
 
 func reset_spin() -> void:
 	# Called by car reset (Phase 8) so a teleported car doesn't keep its old wheel spin.
@@ -204,6 +220,7 @@ func reset_spin() -> void:
 	_slip_angle = 0.0
 	_long_force = 0.0
 	_lat_force = 0.0
+	_grip_settle = 0.0
 
 func _set_ungrounded() -> void:
 	_grounded = false
@@ -214,5 +231,6 @@ func _set_ungrounded() -> void:
 	_slip_angle = 0.0
 	_long_force = 0.0
 	_lat_force = 0.0
+	_grip_settle = 0.0
 	if _visual != null:
 		_visual.position.y = -max_length

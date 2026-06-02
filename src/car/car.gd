@@ -15,6 +15,8 @@ const DRIVE_AXLE_REAR := 1
 const DRIVE_AXLE_ALL := 2
 
 const AIR_DENSITY := 1.225  # kg/m³ at sea level
+const STICTION_SPEED := 0.6   # m/s (~2 km/h): below this, with no throttle/brake, a parked car's residual creep + yaw jitter is bled off so it sits dead still (the tire model is numerically stiff near zero slip and otherwise buzzes 0↔1 km/h)
+const STICTION_DAMP := 0.35    # fraction of the residual horizontal + angular velocity removed per physics tick while stictioned
 
 @export var tuning: CarTuning
 
@@ -117,6 +119,23 @@ func _physics_process(delta: float) -> void:
 	_apply_drift_scrub()
 	_apply_upright_assist()
 	_apply_stability_assist()
+	_apply_low_speed_stiction()
+
+func _apply_low_speed_stiction() -> void:
+	# A parked car (no throttle/brake) should sit DEAD still. The tire model is numerically stiff
+	# near zero slip and leaves a tiny residual creep + yaw wiggle (the 0↔1 km/h buzz + phantom
+	# skid). Below a crawl, with no driver input, bleed off the horizontal + angular velocity so
+	# it settles. Vertical velocity is left alone so the suspension can still settle/compress.
+	# Disabled the instant you touch throttle or brake, so it never fights real driving.
+	if _input_throttle > 0.01 or _input_brake > 0.01:
+		return
+	var hv := linear_velocity
+	if hv.x * hv.x + hv.z * hv.z > STICTION_SPEED * STICTION_SPEED:
+		return
+	hv.x = lerpf(hv.x, 0.0, STICTION_DAMP)
+	hv.z = lerpf(hv.z, 0.0, STICTION_DAMP)
+	linear_velocity = hv
+	angular_velocity = angular_velocity.lerp(Vector3.ZERO, STICTION_DAMP)
 
 func _apply_stability_assist() -> void:
 	# Yaw-rate assist: nudge the actual yaw rate toward the rate the steering is asking for
