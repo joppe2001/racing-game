@@ -12,7 +12,7 @@ extends Node3D
 const TOP_SPEED_REF := 75.0  # m/s, reference for speed-based ramps
 const SILENT_DB := -60.0
 
-@export_range(0.0, 1.0) var master_gain: float = 0.18  # global level; raise/lower to taste
+@export_range(0.0, 2.0) var master_gain: float = 0.7  # global level; raise/lower to taste
 
 var _car: Node
 var _engine: Array[AudioStreamPlayer3D] = []  # idle, mid, high
@@ -48,7 +48,7 @@ func _setup_engine() -> void:
 		_stream("res://assets/audio/engine/rpm_high.ogg", AudioSynth.engine_layer(132.0, 0.6)),
 	]
 	for layer in layers:
-		_engine.append(_make_player(layer, 4.0))
+		_engine.append(_make_player(layer, 10.0))
 
 func _update_engine(rpm: float, redline: float) -> void:
 	var pitch := lerpf(0.85, 1.3, clampf(rpm / redline, 0.0, 1.0))
@@ -66,7 +66,7 @@ func _update_engine(rpm: float, redline: float) -> void:
 func _setup_tires() -> void:
 	var screech := _stream("res://assets/audio/tires/screech.ogg", AudioSynth.noise_loop(0.55, 0.7))
 	for _i in 4:
-		_tires.append(_make_player(screech, 3.0))
+		_tires.append(_make_player(screech, 7.0))
 
 func _update_tires(wheels: Array, speed: float) -> void:
 	var pitch := lerpf(0.9, 1.2, clampf(speed / TOP_SPEED_REF, 0.0, 1.0))
@@ -77,7 +77,7 @@ func _update_tires(wheels: Array, speed: float) -> void:
 
 # --- Wind ---------------------------------------------------------------------
 func _setup_wind() -> void:
-	_wind = _make_player(_stream("res://assets/audio/wind.ogg", AudioSynth.noise_loop(0.08, 1.0)), 4.0)
+	_wind = _make_player(_stream("res://assets/audio/wind.ogg", AudioSynth.noise_loop(0.08, 1.0)), 9.0)
 
 func _update_wind(speed: float) -> void:
 	_set_volume(_wind, pow(clampf(speed / TOP_SPEED_REF, 0.0, 1.0), 1.5) * 0.5)
@@ -95,7 +95,7 @@ func _setup_surface() -> void:
 	}
 	_surface_pitch = {SurfaceType.Type.ASPHALT: 1.1, SurfaceType.Type.DIRT: 0.8, SurfaceType.Type.GRASS: 1.0, SurfaceType.Type.ICE: 1.4}
 	_surface_loud = {SurfaceType.Type.ASPHALT: 0.4, SurfaceType.Type.DIRT: 1.0, SurfaceType.Type.GRASS: 0.85, SurfaceType.Type.ICE: 0.15}
-	_surface = _make_player(_surface_streams[SurfaceType.Type.ASPHALT], 5.0)
+	_surface = _make_player(_surface_streams[SurfaceType.Type.ASPHALT], 7.0)
 
 func _update_surface(wheels: Array, speed: float) -> void:
 	var surf: int = SurfaceType.Type.ASPHALT
@@ -109,7 +109,7 @@ func _update_surface(wheels: Array, speed: float) -> void:
 		_surface.pitch_scale = _surface_pitch.get(surf, 1.0)
 		_surface.play()
 	var gate := clampf((speed - 4.0) / 12.0, 0.0, 1.0)  # silent below ~4 m/s
-	_set_volume(_surface, gate * float(_surface_loud.get(surf, 0.5)))
+	_set_volume(_surface, gate * float(_surface_loud.get(surf, 0.5)) * 0.25)
 
 # --- helpers ------------------------------------------------------------------
 # Load a real .ogg/.wav/.mp3 from assets/ if it's there (forced to loop), else use the
