@@ -42,7 +42,12 @@ func _process(_delta: float) -> void:
 
 # --- Engine -------------------------------------------------------------------
 func _setup_engine() -> void:
-	for layer in [AudioSynth.engine_layer(58.0, 0.25), AudioSynth.engine_layer(92.0, 0.4), AudioSynth.engine_layer(132.0, 0.6)]:
+	var layers := [
+		_stream("res://assets/audio/engine/rpm_low.ogg", AudioSynth.engine_layer(58.0, 0.25)),
+		_stream("res://assets/audio/engine/rpm_mid.ogg", AudioSynth.engine_layer(92.0, 0.4)),
+		_stream("res://assets/audio/engine/rpm_high.ogg", AudioSynth.engine_layer(132.0, 0.6)),
+	]
+	for layer in layers:
 		_engine.append(_make_player(layer, 4.0))
 
 func _update_engine(rpm: float, redline: float) -> void:
@@ -59,7 +64,7 @@ func _update_engine(rpm: float, redline: float) -> void:
 
 # --- Tires --------------------------------------------------------------------
 func _setup_tires() -> void:
-	var screech := AudioSynth.noise_loop(0.55, 0.7)
+	var screech := _stream("res://assets/audio/tires/screech.ogg", AudioSynth.noise_loop(0.55, 0.7))
 	for _i in 4:
 		_tires.append(_make_player(screech, 3.0))
 
@@ -72,7 +77,7 @@ func _update_tires(wheels: Array, speed: float) -> void:
 
 # --- Wind ---------------------------------------------------------------------
 func _setup_wind() -> void:
-	_wind = _make_player(AudioSynth.noise_loop(0.08, 1.0), 4.0)
+	_wind = _make_player(_stream("res://assets/audio/wind.ogg", AudioSynth.noise_loop(0.08, 1.0)), 4.0)
 
 func _update_wind(speed: float) -> void:
 	_set_volume(_wind, pow(clampf(speed / TOP_SPEED_REF, 0.0, 1.0), 1.5) * 0.5)
@@ -83,10 +88,10 @@ func _setup_surface() -> void:
 	# swishy grass, faint glassy ice. Loudness scales with how rough the surface is, so
 	# going off-road is obviously louder and ice goes near-silent.
 	_surface_streams = {
-		SurfaceType.Type.ASPHALT: AudioSynth.surface_bed(0.5, 0.1, 1.0),
-		SurfaceType.Type.DIRT: AudioSynth.surface_bed(0.18, 0.85, 1.0),
-		SurfaceType.Type.GRASS: AudioSynth.surface_bed(0.3, 0.6, 1.0),
-		SurfaceType.Type.ICE: AudioSynth.surface_bed(0.6, 0.05, 1.0),
+		SurfaceType.Type.ASPHALT: _stream("res://assets/audio/tires/surface_asphalt.ogg", AudioSynth.surface_bed(0.5, 0.1, 1.0)),
+		SurfaceType.Type.DIRT: _stream("res://assets/audio/tires/surface_dirt.ogg", AudioSynth.surface_bed(0.18, 0.85, 1.0)),
+		SurfaceType.Type.GRASS: _stream("res://assets/audio/tires/surface_grass.ogg", AudioSynth.surface_bed(0.3, 0.6, 1.0)),
+		SurfaceType.Type.ICE: _stream("res://assets/audio/tires/surface_ice.ogg", AudioSynth.surface_bed(0.6, 0.05, 1.0)),
 	}
 	_surface_pitch = {SurfaceType.Type.ASPHALT: 1.1, SurfaceType.Type.DIRT: 0.8, SurfaceType.Type.GRASS: 1.0, SurfaceType.Type.ICE: 1.4}
 	_surface_loud = {SurfaceType.Type.ASPHALT: 0.4, SurfaceType.Type.DIRT: 1.0, SurfaceType.Type.GRASS: 0.85, SurfaceType.Type.ICE: 0.15}
@@ -107,6 +112,20 @@ func _update_surface(wheels: Array, speed: float) -> void:
 	_set_volume(_surface, gate * float(_surface_loud.get(surf, 0.5)))
 
 # --- helpers ------------------------------------------------------------------
+# Load a real .ogg/.wav/.mp3 from assets/ if it's there (forced to loop), else use the
+# synth fallback. Drop files into assets/audio/ (see its README) to upgrade the sound.
+func _stream(path: String, fallback: AudioStream) -> AudioStream:
+	if not ResourceLoader.exists(path):
+		return fallback
+	var s: AudioStream = load(path)
+	if s == null:
+		return fallback
+	if s is AudioStreamOggVorbis or s is AudioStreamMP3:
+		s.loop = true
+	elif s is AudioStreamWAV:
+		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	return s
+
 func _make_player(stream: AudioStream, unit_size: float) -> AudioStreamPlayer3D:
 	var p := AudioStreamPlayer3D.new()
 	p.stream = stream
