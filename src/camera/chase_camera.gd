@@ -12,7 +12,7 @@ extends Camera3D
 @export var look_height: float = 1.0
 @export var position_smooth: float = 7.0   # rate /s for the chase position (lower = more spring/lag → weightier, TM-like)
 @export var look_smooth: float = 8.0       # eases the look point (≥ position_smooth so we don't see the car's back)
-@export var yaw_lead: float = 2.0          # metres the look point leads the steering
+@export var yaw_lead: float = 1.5          # metres the look point leads the steering (kept modest so the car stays centred)
 @export var lead_smooth: float = 3.0       # rate /s the steer-lead eases in (low = the cam swings into turns smoothly, not instantly)
 @export var base_fov: float = 80.0
 @export var max_fov: float = 98.0
@@ -25,8 +25,7 @@ extends Camera3D
 @export var max_pull_in: float = 1.5       # cap on how far braking pulls the cam in (m)
 @export var accel_fov: float = 0.5         # degrees of FOV punch per m/s² of forward accel
 @export var accel_smooth: float = 4.0      # rate /s the measured forward accel is smoothed
-@export var velocity_follow: float = 0.85  # cam tracks travel direction vs the car's nose at speed (TM cam1 = momentum) → slides/drifts stay readable instead of whipping with the yaw
-@export var velocity_follow_speed: float = 8.0  # m/s at which velocity-follow reaches full weight
+@export var heading_smooth: float = 5.0    # rate /s the cam heading chases the car's nose. The cam hovers behind this SMOOTHED ("average") facing, so in a drift/sharp turn it lags the yaw and the car stays centred & visible instead of the cam swinging off it.
 @export var shake_frequency: float = 18.0
 @export var shake_max: float = 0.08
 @export var corner_shake: float = 0.35  # fraction of shake_max that steady cornering G adds (low = calm cam in corners; bumps still shake it)
@@ -37,6 +36,7 @@ var _look_point: Vector3
 var _prev_fwd_speed: float = 0.0
 var _accel: float = 0.0   # smoothed forward acceleration (m/s²), drives the dolly + FOV punch
 var _lead_steer: float = 0.0   # smoothed steer for the look-lead, so the cam eases into turns
+var _heading: Vector3 = Vector3.FORWARD   # smoothed car facing the cam hovers behind
 var _noise_x: FastNoiseLite
 var _noise_y: FastNoiseLite
 var _time: float = 0.0
@@ -65,29 +65,26 @@ func _process(delta: float) -> void:
 	_prev_fwd_speed = fwd_speed
 	var speed_frac := clampf(_speed() / speed_for_max_fov, 0.0, 1.0)
 
-	# Heading blends the car's nose with its DIRECTION OF TRAVEL (velocity), weighted by speed.
-	# So in a corner/drift the cam follows where you're GOING — staying locked on the racing line
-	# — instead of whipping around with the car's yaw, which reads as "hard" and hides the track.
+	# Heading = the car's nose, flattened and SMOOTHED toward (the "average" facing). The cam
+	# hovers behind THIS, so the car stays centred and visible: in a drift / sharp turn the
+	# heading LAGS the instantaneous yaw, so the car rotates/slides within the frame instead of
+	# the cam swinging off behind the velocity vector.
 	var nose := -_target.global_transform.basis.z
 	nose.y = 0.0
-	nose = nose.normalized() if nose.length() > 0.01 else Vector3.FORWARD
-	var vel: Vector3 = _target.linear_velocity
-	vel.y = 0.0
-	var fwd := nose
-	if vel.length() > 1.0:
-		var vdir := vel.normalized()
-		var w := velocity_follow * clampf(vel.length() / velocity_follow_speed, 0.0, 1.0)
-		if vdir.dot(nose) < 0.0:
-			w = 0.0  # reversing → keep the nose so the cam doesn't flip around
-		fwd = nose.lerp(vdir, w).normalized()
+	nose = nose.normalized() if nose.length() > 0.01 else _heading
+	if not _initialized:
+		_heading = nose
+	if _heading.dot(nose) < -0.999:
+		nose = _heading.rotated(Vector3.UP, 0.01)  # nudge off the antipode so lerp+normalize is stable
+	_heading = _heading.lerp(nose, 1.0 - exp(-heading_smooth * delta)).normalized()
+	var fwd := _heading
 	var car_pos := _target.global_position
 	# Pull the cam back with speed (steady) and harder while accelerating; dive in under braking.
 	var dist := follow_distance + speed_pullback * speed_frac + clampf(_accel * accel_pullback, -max_pull_in, max_pullback)
-	# Feed-forward the car's velocity to cancel the first-order follow lag, so the cam sits at the
-	# INTENDED distance at steady speed instead of being dragged ever-further back. The pull-back
-	# /dive-in then read cleanly on top of a precise baseline.
-	var vel_ff: Vector3 = _target.linear_velocity / position_smooth
-	vel_ff.y = 0.0
+	# Feed-forward ALONG the heading (not raw velocity) to cancel the follow lag while keeping the
+	# cam directly behind the car — so distance stays precise but the car never slides off to the
+	# side of the frame during a drift (where velocity points well away from the heading).
+	var vel_ff := fwd * (fwd_speed / position_smooth)
 	var desired := car_pos - fwd * dist + Vector3.UP * follow_height + vel_ff
 
 	if not _initialized:
