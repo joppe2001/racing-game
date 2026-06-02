@@ -8,6 +8,7 @@ extends Node3D
 # ordering, and reset systems are the deliverable; richer layout can extend the centerline.
 
 @export var car_path: NodePath
+@export var ground_visual_path: NodePath = NodePath("../GroundPlane/MeshInstance3D")
 @export var road_width: float = 14.0
 @export var segment_spacing: float = 6.0
 @export var checkpoint_count: int = 4
@@ -38,6 +39,7 @@ var _dash_mesh: BoxMesh
 var _kerb_mesh: BoxMesh
 
 func _ready() -> void:
+	_fix_ground_visual()
 	_make_resources()
 	_build_centerline()
 	_build_road()
@@ -55,6 +57,15 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if _lap != null:
 		_lap.update(delta)
+
+# Safety net: the ground-plane mesh lives in the scene and has been accidentally dragged in the
+# editor (which floats the grass up and buries the whole track + car under it). Snap it back to
+# its parent's origin at runtime so the GAME always renders correctly, whatever the saved scene
+# transform happens to be. (A .gd script can't be clobbered by an editor scene re-save.)
+func _fix_ground_visual() -> void:
+	var g := get_node_or_null(ground_visual_path) as Node3D
+	if g != null and not g.transform.is_equal_approx(Transform3D.IDENTITY):
+		g.transform = Transform3D.IDENTITY
 
 # --- lap wiring ---------------------------------------------------------------
 func _on_cross() -> void:
