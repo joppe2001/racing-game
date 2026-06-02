@@ -17,6 +17,7 @@ extends Node3D
 @export var dirt_to: float = 0.68
 
 var _pts: PackedVector3Array = PackedVector3Array()
+var _corner: Array = []      # parallel to _pts: true on the arc (corner) sections → kerbs go there
 var _centerline: Array = []  # [{pos, tangent}]
 var _lap: LapTimer
 var _car: Node
@@ -27,11 +28,22 @@ var _asphalt_mat: StandardMaterial3D
 var _dirt_mat: StandardMaterial3D
 var _seg_shape: BoxShape3D
 var _seg_mesh: BoxMesh
+# Markings / kerbs (drawn as MultiMeshes → a handful of draw calls, not hundreds of nodes).
+var _line_mat: StandardMaterial3D
+var _kerb_red: StandardMaterial3D
+var _kerb_white: StandardMaterial3D
+var _checker_dark: StandardMaterial3D
+var _edge_mesh: BoxMesh
+var _dash_mesh: BoxMesh
+var _kerb_mesh: BoxMesh
 
 func _ready() -> void:
 	_make_resources()
 	_build_centerline()
 	_build_road()
+	_build_markings()
+	_build_kerbs()
+	_build_start_line()
 	_build_gates()
 	_lap = LapTimer.new(_checkpoints.size())
 	_lap.lap_completed.connect(_on_lap_completed)
@@ -79,12 +91,14 @@ func _add_straight(start: Vector3, dir: Vector3, length: float) -> void:
 	var d := dir.normalized()
 	for i in steps:
 		_pts.append(start + d * (segment_spacing * float(i)))
+		_corner.append(false)
 
 func _add_arc(center: Vector3, radius: float, a0: float, a1: float) -> void:
 	var steps := int(ceil(absf(a1 - a0) * radius / segment_spacing))
 	for i in steps:
 		var a := lerpf(a0, a1, float(i) / float(steps))
 		_pts.append(center + Vector3(cos(a), 0.0, sin(a)) * radius)
+		_corner.append(true)
 
 # --- road ---------------------------------------------------------------------
 func _build_road() -> void:
@@ -112,6 +126,78 @@ func _make_segment(a: Vector3, b: Vector3, is_dirt: bool) -> void:
 	mesh.mesh = _seg_mesh
 	mesh.material_override = _dirt_mat if is_dirt else _asphalt_mat
 	seg.add_child(mesh)
+
+# --- markings, kerbs, start line ---------------------------------------------
+# Lane lines: solid white at both road edges (inset a little) + a dashed centre line.
+func _build_markings() -> void:
+	var n := _centerline.size()
+	var edge_x: Array[Transform3D] = []
+	var dash_x: Array[Transform3D] = []
+	var inset := road_width * 0.5 - 0.5
+	for i in n:
+		var p: Vector3 = _centerline[i].pos
+		var t: Vector3 = _centerline[i].tangent
+		var r: Vector3 = t.cross(Vector3.UP).normalized()
+		var lift := Vector3.UP * 0.02
+		edge_x.append(_oriented(t, p + r * inset + lift))
+		edge_x.append(_oriented(t, p - r * inset + lift))
+		if i % 2 == 0:
+			dash_x.append(_oriented(t, p + lift))
+	_multimesh(_edge_mesh, _line_mat, edge_x)
+	_multimesh(_dash_mesh, _line_mat, dash_x)
+
+# Red/white kerbs along both edges of the corner (arc) sections, alternating per segment.
+func _build_kerbs() -> void:
+	var n := _centerline.size()
+	var red_x: Array[Transform3D] = []
+	var white_x: Array[Transform3D] = []
+	var edge := road_width * 0.5 + 0.25
+	for i in n:
+		if not bool(_corner[i]):
+			continue
+		var p: Vector3 = _centerline[i].pos
+		var t: Vector3 = _centerline[i].tangent
+		var r: Vector3 = t.cross(Vector3.UP).normalized()
+		var lift := Vector3.UP * 0.04
+		var arr: Array = red_x if (i % 2 == 0) else white_x
+		arr.append(_oriented(t, p + r * edge + lift))
+		arr.append(_oriented(t, p - r * edge + lift))
+	_multimesh(_kerb_mesh, _kerb_red, red_x)
+	_multimesh(_kerb_mesh, _kerb_white, white_x)
+
+# Checkered strip across the road at the start/finish line.
+func _build_start_line() -> void:
+	var p: Vector3 = _centerline[0].pos
+	var t: Vector3 = _centerline[0].tangent
+	var r: Vector3 = t.cross(Vector3.UP).normalized()
+	var cols := 12
+	var cw := road_width / float(cols)
+	var checker_mesh := BoxMesh.new()
+	checker_mesh.size = Vector3(cw, 0.05, 1.2)
+	var dark_x: Array[Transform3D] = []
+	var light_x: Array[Transform3D] = []
+	for c in cols:
+		var off := (float(c) - float(cols - 1) * 0.5) * cw
+		var pos: Vector3 = p + r * off + Vector3.UP * 0.025
+		var arr: Array = dark_x if (c % 2 == 0) else light_x
+		arr.append(_oriented(t, pos))
+	_multimesh(checker_mesh, _checker_dark, dark_x)
+	_multimesh(checker_mesh, _line_mat, light_x)
+
+# One MultiMeshInstance3D for a batch of identical meshes (cheap: 1 draw call per batch).
+func _multimesh(mesh: Mesh, mat: Material, xforms: Array) -> void:
+	if xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	add_child(mmi)
 
 # --- gates --------------------------------------------------------------------
 func _build_gates() -> void:
@@ -171,8 +257,27 @@ func _make_resources() -> void:
 	_seg_mesh = BoxMesh.new()
 	_seg_mesh.size = Vector3(road_width, 0.2, segment_spacing)  # visual abuts (avoids coplanar z-fighting)
 	_asphalt_mat = StandardMaterial3D.new()
-	_asphalt_mat.albedo_color = Color(0.32, 0.34, 0.36, 1.0)
+	_asphalt_mat.albedo_color = Color(0.16, 0.17, 0.19, 1.0)  # dark tarmac
 	_asphalt_mat.roughness = 0.95
 	_dirt_mat = StandardMaterial3D.new()
 	_dirt_mat.albedo_color = Color(0.45, 0.33, 0.2, 1.0)
 	_dirt_mat.roughness = 1.0
+	# Lane lines (white), kerb red/white, start-line dark.
+	_line_mat = StandardMaterial3D.new()
+	_line_mat.albedo_color = Color(0.92, 0.92, 0.92, 1.0)
+	_line_mat.roughness = 0.7
+	_kerb_red = StandardMaterial3D.new()
+	_kerb_red.albedo_color = Color(0.78, 0.12, 0.12, 1.0)
+	_kerb_red.roughness = 0.8
+	_kerb_white = StandardMaterial3D.new()
+	_kerb_white.albedo_color = Color(0.9, 0.9, 0.9, 1.0)
+	_kerb_white.roughness = 0.8
+	_checker_dark = StandardMaterial3D.new()
+	_checker_dark.albedo_color = Color(0.04, 0.04, 0.04, 1.0)
+	_checker_dark.roughness = 0.7
+	_edge_mesh = BoxMesh.new()
+	_edge_mesh.size = Vector3(0.22, 0.04, segment_spacing)          # solid edge line
+	_dash_mesh = BoxMesh.new()
+	_dash_mesh.size = Vector3(0.22, 0.04, segment_spacing * 0.5)    # centre dash
+	_kerb_mesh = BoxMesh.new()
+	_kerb_mesh.size = Vector3(0.7, 0.1, segment_spacing)            # corner kerb block
