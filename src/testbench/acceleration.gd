@@ -3,8 +3,8 @@ extends Node3D
 # Acceleration testbench: hold full throttle, log time-to-100 / 200 km/h, peak speed.
 # Plan target (Phase 14 reference): 0→100 km/h in 4-6s for a sports car.
 
-@export var test_max_seconds: float = 15.0
-@export var quit_speed_kmh: float = 260.0
+@export var test_max_seconds: float = 45.0
+@export var quit_speed_kmh: float = 600.0
 
 var _car: Car
 var _cam: Camera3D

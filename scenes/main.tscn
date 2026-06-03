@@ -1,11 +1,11 @@
-[gd_scene load_steps=15 format=3 uid="uid://b0a0a0a0a0a0a"]
+[gd_scene format=3 uid="uid://b0a0a0a0a0a0a"]
 
 [ext_resource type="PackedScene" uid="uid://b2carmain0000" path="res://src/car/car.tscn" id="1_car"]
-[ext_resource type="Script" path="res://src/camera/camera_manager.gd" id="2_mgr"]
-[ext_resource type="Script" path="res://src/camera/chase_camera.gd" id="3_chase"]
-[ext_resource type="Script" path="res://src/camera/hood_camera.gd" id="4_hood"]
-[ext_resource type="Script" path="res://src/camera/bumper_camera.gd" id="5_bumper"]
-[ext_resource type="Script" path="res://src/fx/skid_marks.gd" id="6_skid"]
+[ext_resource type="Script" uid="uid://skpdyqxe7t0v" path="res://src/camera/camera_manager.gd" id="2_mgr"]
+[ext_resource type="Script" uid="uid://d1m7gfkh2gjew" path="res://src/camera/chase_camera.gd" id="3_chase"]
+[ext_resource type="Script" uid="uid://peqm2auheled" path="res://src/camera/hood_camera.gd" id="4_hood"]
+[ext_resource type="Script" uid="uid://dlh7l2u7qkopv" path="res://src/camera/bumper_camera.gd" id="5_bumper"]
+[ext_resource type="Script" uid="uid://bmpuwdlkqq6jf" path="res://src/fx/skid_marks.gd" id="6_skid"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_horizon_color = Color(0.64, 0.66, 0.68, 1)
@@ -37,78 +37,77 @@ size = Vector3(200, 0.2, 200)
 [sub_resource type="BoxShape3D" id="BoxShape3D_patch"]
 size = Vector3(22, 0.04, 70)
 
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_grass"]
+albedo_color = Color(0.3, 0.55, 0.25, 1)
+
 [sub_resource type="BoxMesh" id="BoxMesh_patch"]
 size = Vector3(22, 0.04, 70)
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_grass"]
-albedo_color = Color(0.3, 0.55, 0.25, 1)
-roughness = 1.0
-
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ice"]
 albedo_color = Color(0.72, 0.85, 0.92, 1)
-roughness = 0.1
 metallic = 0.3
+roughness = 0.1
 
-[node name="Main" type="Node3D"]
+[node name="Main" type="Node3D" unique_id=1213791309]
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1760407674]
 environment = SubResource("Environment_main")
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=693770781]
 transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 20, 0)
 light_energy = 1.2
 shadow_enabled = true
 
-[node name="Floor" type="StaticBody3D" parent="."]
+[node name="Floor" type="StaticBody3D" parent="." unique_id=1084238994]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Floor"]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Floor" unique_id=1488746224]
 shape = SubResource("BoxShape3D_floor")
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="Floor"]
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Floor" unique_id=1959497048]
 material_override = SubResource("StandardMaterial3D_floor")
 mesh = SubResource("BoxMesh_floor")
 
-[node name="GrassPatch" type="StaticBody3D" parent="."]
+[node name="GrassPatch" type="StaticBody3D" parent="." unique_id=729395090]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13, 0, -35)
 metadata/surface = 2
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="GrassPatch"]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="GrassPatch" unique_id=1629706058]
 shape = SubResource("BoxShape3D_patch")
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="GrassPatch"]
+[node name="MeshInstance3D" type="MeshInstance3D" parent="GrassPatch" unique_id=1180743313]
 material_override = SubResource("StandardMaterial3D_grass")
 mesh = SubResource("BoxMesh_patch")
 
-[node name="IcePatch" type="StaticBody3D" parent="."]
+[node name="IcePatch" type="StaticBody3D" parent="." unique_id=1366221796]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13, 0, -35)
 metadata/surface = 3
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="IcePatch"]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="IcePatch" unique_id=91443881]
 shape = SubResource("BoxShape3D_patch")
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="IcePatch"]
+[node name="MeshInstance3D" type="MeshInstance3D" parent="IcePatch" unique_id=1559000601]
 material_override = SubResource("StandardMaterial3D_ice")
 mesh = SubResource("BoxMesh_patch")
 
-[node name="Car" parent="." instance=ExtResource("1_car")]
+[node name="Car" parent="." unique_id=1485765380 instance=ExtResource("1_car")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.26, 0)
 
-[node name="SkidMarks" type="MeshInstance3D" parent="."]
+[node name="SkidMarks" type="MeshInstance3D" parent="." unique_id=402887966]
 script = ExtResource("6_skid")
 car_path = NodePath("../Car")
 
-[node name="CameraManager" type="Node3D" parent="."]
+[node name="CameraManager" type="Node3D" parent="." unique_id=273543288]
 script = ExtResource("2_mgr")
 target_path = NodePath("../Car")
 
-[node name="ChaseCamera" type="Camera3D" parent="CameraManager"]
+[node name="ChaseCamera" type="Camera3D" parent="CameraManager" unique_id=566782188]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 8)
 current = true
 script = ExtResource("3_chase")
 
-[node name="HoodCamera" type="Camera3D" parent="CameraManager"]
+[node name="HoodCamera" type="Camera3D" parent="CameraManager" unique_id=1076882534]
 script = ExtResource("4_hood")
 
-[node name="BumperCamera" type="Camera3D" parent="CameraManager"]
+[node name="BumperCamera" type="Camera3D" parent="CameraManager" unique_id=671441683]
 script = ExtResource("5_bumper")

@@ -1,48 +1,53 @@
 class_name Car extends RigidBody3D
 
-# Phase 5: chassis + per-axle wheel tuning + anti-roll bars + drive/brake torque.
-# Phase 6: front-wheel steering — the car rotates the front Wheel nodes about Y so
-#          their lateral tire forces turn the car. Engine RPM curve, transmission,
-#          and speed-sensitive/smoothed steering arrive in Phase 8+.
-# Phase 7: chassis aero — quadratic drag (bounds top speed) + downforce (compresses
-#          suspension for high-speed grip). Rolling resistance lives per-wheel.
-# Phase 8: live input runs through InputController (curve + smoothing + ramps), front
-#          lock is speed-sensitive, and reset_car snaps the car back to spawn.
-# Forward = -Z. Positive steer = left. All numerics flow from the CarTuning resource.
-
-const DRIVE_AXLE_FRONT := 0
-const DRIVE_AXLE_REAR := 1
-const DRIVE_AXLE_ALL := 2
-
-const AIR_DENSITY := 1.225  # kg/m³ at sea level
-const STICTION_SPEED := 0.6   # m/s (~2 km/h): below this, with no throttle/brake, a parked car's residual creep + yaw jitter is bled off so it sits dead still (the tire model is numerically stiff near zero slip and otherwise buzzes 0↔1 km/h)
-const STICTION_DAMP := 0.35    # fraction of the residual horizontal + angular velocity removed per physics tick while stictioned
-const IMPACT_G := 8.0          # one-tick deceleration (g) that counts as a crash → brief hit-stop (Phase 16)
-const HITSTOP_TIME := 0.06     # seconds of near-freeze on a hard impact (the tactile "crunch")
-const HITSTOP_SCALE := 0.04    # Engine.time_scale during the freeze
+# Trackmania-style arcade physics. The chassis is ONE rigid body; the four Wheel nodes are
+# raycast contact/suspension probes (TM's model: a single body + 4 wheels feeding forces in).
+# car.gd owns the physics tick and applies, per tick:
+#
+#   • DRIVE force along the ground-forward, tapering by speed band (TMGrip.drive_factor) — strong
+#     launch, weak top end (the TM acceleration curve). Light drag sets a natural ~400 km/h top.
+#   • LATERAL grip per grounded wheel, capped at lateral_grip · TMGrip.grip_factor(speed) · surface.
+#     Below the cap the tire kills sideways velocity (rails); above it the wheel slides — THE
+#     Trackmania drift. Handbrake cuts the rear cap to break the back loose on demand.
+#   • AIR control when no wheel touches: steer commands a yaw rate, brake damps pitch/roll (the
+#     "airbrake"); no thrust or grip — only (strong) gravity acts on the trajectory.
+#
+# Forward = -Z, +steer = left. All magnitudes flow from the CarTuning resource and are
+# accelerations (×mass → force). Physics runs at a fixed 100 Hz (project.godot), like TM.
 
 @export var tuning: CarTuning
+
+const STICTION_SPEED := 0.5   # m/s: below this, with no throttle/brake, residual creep + yaw is bled off
+const STICTION_DAMP := 0.3
+const SKID_START_DEG := 4.0   # car sideslip (deg) where skid marks / tire screech begin — gripping corners sit ~2-3°, so this stays clean but marks appear the moment a slide starts (TM-like) instead of needing a hard drift
 
 var _wheel_fl: Wheel
 var _wheel_fr: Wheel
 var _wheel_rl: Wheel
 var _wheel_rr: Wheel
+var _wheels: Array[Wheel] = []
 
 var _input_throttle: float = 0.0
 var _input_brake: float = 0.0
-var _input_steer: float = 0.0  # +1 = full left, -1 = full right
+var _input_steer: float = 0.0  # +1 = full left
 var _input_handbrake: float = 0.0
 var _external_input_active: bool = false
-var _drifting: bool = false  # true only during an INTENTIONAL drift (brake+steer / handbrake) or above grip_loss_speed; gates rear-grip shedding, countersteer-unlock, and assist-fade so pure steering stays planted
-var _prev_speed: float = 0.0
-var _hitstopping: bool = false
 
 var _input: InputController
-var _spawn_transform: Transform3D  # restored by the reset_car action (Phase 13: checkpoints)
+var _spawn_transform: Transform3D
 
-var _engine: CarEngine
-var _transmission: Transmission
-var _differential: Differential
+var _steer_angle: float = 0.0  # current actual front-wheel angle (rad), chases the command
+var _steer_max_angle: float = 0.0  # current speed-tapered max steer angle (rad), set in _apply_steering
+var _wheelbase: float = 3.4    # front-to-rear axle spacing (cached in _ready)
+var _drift: float = 0.0        # 0..1 rear-grip shed (brake-slide / handbrake), drives the drift
+var _drift_initiated: bool = false  # true only after an INTENTIONAL drift trigger (brake-slide/handbrake)
+var _drift_sign: int = 0       # latched drift direction (sign of sideslip); 0 = not drifting
+var _drifting: bool = false
+var _rpm: float = 0.0          # cosmetic — tachometer + engine audio
+var _gear: int = 1
+var _boost_timer: float = 0.0  # s remaining on an active turbo-pad boost (0 = none)
+var _boost_accel: float = 0.0  # m/s² peak forward kick of the active boost
+var _boost_duration: float = 0.0  # s the active boost was set for (the taper reference)
 
 func _ready() -> void:
 	assert(tuning != null, "Car: no CarTuning resource assigned")
@@ -51,43 +56,36 @@ func _ready() -> void:
 	center_of_mass = tuning.com_offset
 	linear_damp = 0.0
 	angular_damp = 0.0
-	can_sleep = false  # tire integration runs constantly; sleep would freeze ω state
+	can_sleep = false
+	gravity_scale = tuning.gravity / 9.81  # project default_gravity is 9.81; scale to TM's stronger pull
 	inertia = _compute_box_inertia(tuning.chassis_size, tuning.mass) * tuning.inertia_tensor_scale
+
+	var pm := PhysicsMaterial.new()
+	pm.friction = tuning.collision_friction
+	pm.bounce = tuning.collision_bounce
+	physics_material_override = pm
 
 	_wheel_fl = $WheelFL as Wheel
 	_wheel_fr = $WheelFR as Wheel
 	_wheel_rl = $WheelRL as Wheel
 	_wheel_rr = $WheelRR as Wheel
+	_wheels = [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]
+	_wheelbase = maxf(absf(_wheel_fl.position.z - _wheel_rl.position.z), 0.1)
 	_apply_wheel_tuning(_wheel_fl, true)
 	_apply_wheel_tuning(_wheel_fr, true)
 	_apply_wheel_tuning(_wheel_rl, false)
 	_apply_wheel_tuning(_wheel_rr, false)
 
 	_input = InputController.new(tuning)
-	_engine = CarEngine.new(tuning)
-	_transmission = Transmission.new(tuning)
-	_differential = Differential.new(tuning)
 	_spawn_transform = global_transform
-
-	# Run after wheel children so ARB reads fresh compression each tick.
-	process_priority = 10
 
 func _apply_wheel_tuning(w: Wheel, is_front: bool) -> void:
 	w.wheel_radius = tuning.wheel_radius
 	w.rest_length = tuning.rest_length
 	w.max_length = tuning.max_length
-	w.wheel_inertia = tuning.wheel_inertia
-	w.tire_model = tuning.tire_model
-	w.rolling_resistance = tuning.rolling_resistance
-	w.lat_grip_scale = 1.0 if is_front else tuning.rear_grip_balance
-	if is_front:
-		w.stiffness = tuning.front_stiffness
-		w.damping = tuning.front_damping
-		w.is_driven = tuning.drive_axle == DRIVE_AXLE_FRONT or tuning.drive_axle == DRIVE_AXLE_ALL
-	else:
-		w.stiffness = tuning.rear_stiffness
-		w.damping = tuning.rear_damping
-		w.is_driven = tuning.drive_axle == DRIVE_AXLE_REAR or tuning.drive_axle == DRIVE_AXLE_ALL
+	w.steerable = is_front
+	w.stiffness = tuning.front_stiffness if is_front else tuning.rear_stiffness
+	w.damping = tuning.front_damping if is_front else tuning.rear_damping
 
 func set_inputs(throttle: float, brake: float, steer: float = 0.0, handbrake: float = 0.0) -> void:
 	_external_input_active = true
@@ -107,35 +105,335 @@ func _physics_process(delta: float) -> void:
 	if not _external_input_active:
 		if Input.is_action_just_pressed("reset_car"):
 			_reset_to_spawn()
-		if not tuning.automatic_transmission:
-			if Input.is_action_just_pressed("shift_up"):
-				_transmission.shift_up()
-			if Input.is_action_just_pressed("shift_down"):
-				_transmission.shift_down()
 		_input.update(delta)
 		_input_throttle = _input.throttle
 		_input_brake = _input.brake
 		_input_steer = _input.steer
 		_input_handbrake = Input.get_action_strength("handbrake")
-	_check_impact_hitstop(delta)
-	_update_drift_state()
-	_apply_steering()
-	_update_drivetrain(delta)
-	_apply_arb(_wheel_fl, _wheel_fr, tuning.front_arb_stiffness)
-	_apply_arb(_wheel_rl, _wheel_rr, tuning.rear_arb_stiffness)
-	_apply_aero()
-	_apply_drift_scrub()
-	_apply_upright_assist()
-	_apply_stability_assist()
-	_apply_low_speed_stiction()
+
+	# 1) Suspension + contact for every wheel (must run before grip/drive forces).
+	for w in _wheels:
+		w.update_suspension(delta)
+
+	# 2) Steering (rotate the front wheels so their lateral axis points where we steer).
+	_apply_steering(delta)
+
+	# 3) Ground frame from the wheels actually touching down.
+	var grounded := _grounded_wheels()
+	if grounded.is_empty():
+		_air_control(delta)
+		for w in _wheels:
+			w.report_skid(0.0)
+		_drifting = false
+	else:
+		var ground_normal := _average_normal(grounded)
+		var ground_fwd := _ground_forward(ground_normal)
+		_update_drift_factor()
+		_apply_drive(ground_fwd, ground_normal, grounded)
+		_apply_lateral_grip(delta, grounded)
+		_apply_drift_carve(delta)
+		_apply_stability()
+		_limit_drift_angle()
+		_apply_speed_cap(ground_normal)
+		_apply_low_speed_stiction()
+
+	_apply_boost(delta)  # turbo pads kick whether grounded or airborne (TM Reactor-style)
+	_update_engine_feel()
+
+# --- Steering -----------------------------------------------------------------
+
+# Current actual front-wheel steer angle (rad, +left). Used by the cosmetic wheel rig.
+func steer_angle_rad() -> float:
+	return _steer_angle
+
+func _apply_steering(delta: float) -> void:
+	var speed := linear_velocity.length()
+	# Generous lock that only tapers a bit at high speed (the grip cap, not the steering, does the
+	# limiting — so the car stays nimble and can rotate into a drift; it just understeers/slides at
+	# speed instead of whipping). Full mechanical lock at low speed for tight, snappy turns.
+	var taper := clampf(speed / maxf(tuning.steer_taper_speed, 0.1), 0.0, 1.0)
+	var max_angle := deg_to_rad(lerpf(tuning.steer_max_low_deg, tuning.steer_max_high_deg, taper))
+	# Countersteer authority: ONLY when steering AGAINST the slide (true countersteer) do we unlock
+	# toward full lock. Steering INTO the slide is NOT unlocked, so it can't amplify into a whip-out.
+	var signed_ss := _signed_sideslip_deg()
+	if absf(signed_ss) > tuning.steer_countersteer_deg and _input_steer != 0.0 and signf(_input_steer) == signf(signed_ss):
+		var blend := clampf((absf(signed_ss) - tuning.steer_countersteer_deg) / 25.0, 0.0, 1.0)
+		max_angle = lerpf(max_angle, deg_to_rad(tuning.steer_max_low_deg), blend)
+	_steer_max_angle = max_angle
+	var target := _input_steer * max_angle
+	_steer_angle = move_toward(_steer_angle, target, tuning.steer_rate * delta)
+	_wheel_fl.rotation.y = _steer_angle
+	_wheel_fr.rotation.y = _steer_angle
+
+# --- Longitudinal: drive / brake / reverse + resistance -----------------------
+
+func _apply_drive(ground_fwd: Vector3, ground_normal: Vector3, grounded: Array[Wheel]) -> void:
+	# Surface under the wheels (averaged): grass/dirt give WEAK drive traction + heavy bog-down drag.
+	var drive_mult := 0.0
+	var surf_drag := 0.0
+	for w in grounded:
+		drive_mult += SurfaceType.drive(w._surface_type)
+		surf_drag += SurfaceType.drag(w._surface_type)
+	var inv_n := 1.0 / float(grounded.size())
+	drive_mult *= inv_n
+	surf_drag *= inv_n
+
+	var v := linear_velocity
+	var v_fwd := v.dot(ground_fwd)
+	var speed_kmh := v_fwd * 3.6
+	var ground_vel := v - ground_normal * v.dot(ground_normal)
+	var sp := ground_vel.length()
+
+	# Drive can't push effectively when the car is pointed away from its travel (cos of sideslip):
+	# a near-sideways car makes little forward force → no powering a donut/spin. Aligned = full drive.
+	var align := 1.0
+	if sp > 1.0:
+		align = clampf((ground_vel / sp).dot(ground_fwd), tuning.drive_align_floor, 1.0)
+
+	if _input_throttle > 0.01:
+		if v_fwd < -0.5:
+			# Moving backward + throttle (forward) → BRAKE the reverse at full force, like every racer.
+			# (No align/drift cuts here — this is braking, not driving.)
+			apply_central_force(ground_fwd * tuning.brake_decel * _input_throttle * mass)
+		else:
+			# Full power in a CONTROLLED drift (so you can power-maintain a speedslide); power is cut
+			# only at "spin risk" (low speed or over-angled) so a throttle-fed donut can't sustain.
+			var drive_cut := lerpf(1.0, tuning.drift_drive_cut, _spin_risk()) if _drift_initiated else 1.0
+			var a := tuning.drive_accel * TMGrip.drive_factor(speed_kmh) * drive_mult * align * drive_cut * _input_throttle
+			# Drive along the NOSE when gripping, blending toward the TRAVEL direction as you slide:
+			# throttle then MAINTAINS a drift (adds speed along travel) instead of pulling the velocity
+			# back in line with the nose (which was collapsing the slide). Normal driving is unchanged
+			# (nose ≈ travel at ~0 sideslip).
+			var drive_dir := ground_fwd
+			if sp > 5.0:
+				drive_dir = ground_fwd.slerp(ground_vel / sp, clampf(_sideslip_deg() / 30.0, 0.0, 1.0))
+			apply_central_force(drive_dir * a * mass)
+
+	if _input_brake > 0.01:
+		if v_fwd > 0.5:
+			# Moving forward + brake → brake.
+			apply_central_force(-ground_fwd * tuning.brake_decel * _input_brake * mass)
+		elif _input_throttle < 0.01:
+			# Stopped/slow + brake (and not throttling) → reverse. Gated off throttle so brake+throttle
+			# don't fight at a standstill (was "stuck in reverse").
+			apply_central_force(-ground_fwd * tuning.reverse_accel * _input_brake * mass)
+
+	# Resistance: rolling + quadratic air drag + per-surface bog-down (surf_drag·speed). The
+	# bog-down opposes the full ground velocity, so it also kills a sideways grass slide fast.
+	if sp > 0.1:
+		var resist := tuning.rolling_resist + tuning.drag_coef * sp * sp + surf_drag * sp
+		apply_central_force(-ground_vel.normalized() * resist * mass)
+
+# --- Lateral: the Trackmania grip cap (per grounded wheel) ---------------------
+
+func _apply_lateral_grip(delta: float, grounded: Array[Wheel]) -> void:
+	var mass_share := mass / 4.0  # constant share so grip doesn't jump as wheels lift
+	var fwd_kmh := absf(linear_velocity.dot(-global_transform.basis.z)) * 3.6
+	var falloff := TMGrip.grip_factor(fwd_kmh)
+	# ASYMMETRIC drift shed (the real-drift balance): the REAR sheds HARD (drift_grip_min, big
+	# oversteer → the nose snaps into the corner → sharp turn-in + the slide HOLDS), while the FRONT
+	# keeps most of its grip (drift_front_grip) so it pulls the velocity around the corner (CARVES,
+	# instead of sliding straight). Out of a drift → full grip on both → normal cornering unchanged.
+	var rear_mult := lerpf(1.0, tuning.drift_grip_min, _drift)
+	var front_mult := lerpf(1.0, tuning.drift_front_grip, _drift)
+	var com_world := global_transform * center_of_mass
+	var ss := _sideslip_deg()
+	var skid := clampf((ss - SKID_START_DEG) / 14.0, 0.0, 1.0)  # marks from ~4°, full by ~18° of slide (visible early)
+	for w in grounded:
+		var right := w.global_transform.basis.x
+		var v_lat := w.contact_velocity().dot(right)
+		var needed := -mass_share * v_lat * tuning.grip_bite / delta
+		var cap := tuning.lateral_grip * falloff * SurfaceType.grip(w._surface_type) * mass_share
+		cap *= front_mult if w.steerable else rear_mult
+		# Apply at COM height: keeps the yaw moment (turning) but drops the roll moment (no tick-rock).
+		var off := w._contact_point - global_position
+		off.y = com_world.y - global_position.y
+		apply_force(right * clampf(needed, -cap, cap), off)
+		w.report_skid(skid)
+
+	# Drift speed: scrub when sliding (∝ angle²) + SPEEDSLIDE gain at the optimal angle/high speed.
+	_drifting = ss > tuning.drift_hold_deg and linear_velocity.length() > tuning.drift_floor_speed
+	if _drifting and linear_velocity.length() > 3.0:
+		var over := clampf((ss - tuning.drift_hold_deg) / (90.0 - tuning.drift_hold_deg), 0.0, 1.0)
+		apply_central_force(-linear_velocity.normalized() * tuning.slide_scrub * over * over * mass)
+		var quality := clampf(1.0 - absf(ss - tuning.speedslide_angle) / tuning.speedslide_falloff, 0.0, 1.0)
+		var sf := clampf((linear_velocity.length() * 3.6 - tuning.speedslide_min_kmh) / 120.0, 0.0, 1.0)
+		apply_central_force(linear_velocity.normalized() * tuning.speedslide_boost * quality * sf * mass)
+
+
+# Drift trigger: braking-WHILE-steering or the handbrake sheds rear grip → the rear steps out and
+# the car rotates INTO the corner. A developed slide also sustains itself (more on the gas), so it
+# holds; ease off / straighten → _drift decays → the rear re-grips → the drift cancels. Speed-gated.
+func _update_drift_factor() -> void:
+	var gate := _drift_speed_gate()
+	var trigger := clampf(_input_brake * absf(_input_steer) * tuning.drift_brake_gain + _input_handbrake, 0.0, 1.0)
+	var target := trigger * gate
+	var ss := _sideslip_deg()
+	# Track an INTENTIONAL drift: it begins only on a real trigger (brake-slide / handbrake) and
+	# ends once the slide settles. The sideslip-driven SUSTAIN below applies ONLY while intentional —
+	# so pure hard cornering (no brake/handbrake) NEVER sheds rear grip and can't "slide on its own".
+	if trigger > 0.15:
+		_drift_initiated = true
+	elif ss < tuning.drift_hold_deg:
+		_drift_initiated = false
+		_drift_sign = 0
+	# Latch the drift direction (sign of the slide; predicted from steer until the slide develops).
+	if _drift_initiated and _drift_sign == 0:
+		var s := _signed_sideslip_deg()
+		_drift_sign = int(signf(s)) if absf(s) > 4.0 else -int(signf(_input_steer))
+	if _drift_initiated:
+		# Sustain the slide OFF-BRAKE (the TM "brake-tap, then HOLD the angle with steering"): holding
+		# steer INTO the slide (commit) keeps it; a developed slide also carries on its own momentum;
+		# throttle adds power-oversteer. Lift/countersteer/straighten → sideslip falls < drift_hold →
+		# re-grip → cancel. All speed-gated → fades as you slow (and no low-speed donut).
+		var steer_into := (-_input_steer * float(_drift_sign)) if _drift_sign != 0 else 0.0
+		# Holding steer INTO the slide keeps the rear loose, so a brake-TAP-then-hold keeps developing
+		# the slide instead of re-gripping and stalling. Straighten/countersteer → steer_into falls →
+		# re-grip → cancel.
+		var commit := clampf(steer_into, 0.0, 1.0) * gate * 0.85
+		# Momentum CAPPED low — a developed slide carries itself a little, but it must NOT be a positive
+		# feedback loop (more angle → more shed → more angle → spin). Commit + throttle are the real hold.
+		var momentum := clampf((ss - tuning.drift_hold_deg) / 12.0, 0.0, 1.0) * gate * 0.4
+		var power := tuning.drift_sustain * _input_throttle * gate
+		var sustain := maxf(maxf(commit, momentum), power)
+		# SELF-LIMITING: the off-brake hold is full below the target drift angle (slide BUILDS → snappy
+		# init) but tapers to 0 above it (rear re-grips → the slide SETTLES at the target instead of
+		# running away to a spin, and a shallow speedslide isn't forced deeper). The brake trigger above
+		# is NOT tapered, so an active brake-slide can still be steered deeper. This is the equilibrium
+		# the old constant-commit lacked (every committed slide blew out to ~70-90°).
+		var angle_taper := clampf(1.0 - (ss - tuning.drift_hold_target) / 16.0, 0.0, 1.0)
+		target = maxf(target, sustain * angle_taper)
+	# Ramp the rear-grip shed in/out: FAST engage (a brake-tap kicks the rear loose at once → snappy
+	# TM initiation) but MODERATE release (an uncommitted tap re-grips quickly = a normal brake tap;
+	# holding steer-into/throttle keeps target high so the slide sustains).
+	var rate := tuning.drift_engage_rate if target > _drift else tuning.drift_release_rate
+	_drift = move_toward(_drift, target, rate * get_physics_process_delta_time())
+
+# During a drift: a gentle CARVE (rotate the velocity toward the nose so the path follows the
+# rotation) — the front-grip + rear-shed do most of the cornering physically; this just helps the
+# path follow. + anti-donut rotation-scrub (spin-risk gated).
+func _apply_drift_carve(delta: float) -> void:
+	if _drift < 0.1:
+		return
+	var hv := linear_velocity
+	hv.y = 0.0
+	var sp := hv.length()
+	if sp < 5.0:
+		return
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		return
+	fwd = fwd.normalized()
+	var cur := hv / sp
+	var new_dir := cur.slerp(fwd, clampf(tuning.drift_carve * _drift * delta, 0.0, 0.5))
+	var rot_scrub := tuning.drift_yaw_scrub * absf(angular_velocity.y) * _drift * _spin_risk()
+	var new_sp := maxf(sp - rot_scrub * delta, 0.0)
+	linear_velocity = Vector3(new_dir.x * new_sp, linear_velocity.y, new_dir.z * new_sp)
+
+# Desired-yaw tracker (bicycle model): nudges actual yaw toward what the steering asks for — aids
+# turn-in + damps spin WITHOUT fighting the commanded turn. Fades across the drift band so a slide
+# holds, re-engages past drift_max_deg to catch a true spin. Inertia-scaled (gain ≈ 1/s).
+func _apply_stability() -> void:
+	if linear_velocity.length() < 1.0:
+		return
+	var fwd := -global_transform.basis.z
+	var fwd_speed := linear_velocity.dot(fwd)
+	var v_len := linear_velocity.length()
+	# The achievable turn rate is the MIN of two limits:
+	#  • grip:     ω ≤ grip·surface/v  (high speed → small; can't out-corner the tires)
+	#  • geometry: ω ≤ |v_fwd|·tan(max_steer)/wheelbase  (low speed → small; a slow car can't yaw fast)
+	# Taking the min fixes the low-speed/standstill SPIN: grip/v explodes as v→0, but geometry→0, so the
+	# target yaw goes to ~0 at a standstill (no instant spin), and rises naturally as you gain speed.
+	# NOTE: grip_yaw is NOT surface-scaled — surface affects how much you SLIDE (the lateral grip cap
+	# in _apply_lateral_grip), not how well you can point the car. You steer the same on grass/dirt;
+	# you just slide more. (Surface-scaling this throttled steering on grass/dirt — that was a bug.)
+	var grip_yaw := tuning.lateral_grip * TMGrip.grip_factor(v_len * 3.6) / maxf(v_len, 3.0)
+	var geom_yaw := absf(fwd_speed) * tan(_steer_max_angle) / _wheelbase
+	var turn_cap := minf(grip_yaw, geom_yaw)
+	# Proportional to steer (natural, not binary), signed by travel direction (handles reverse).
+	var desired_yaw := _input_steer * turn_cap * signf(fwd_speed)
+	var excess := angular_velocity.y - desired_yaw
+	var ss := _sideslip_deg()
+	var floor_fade := tuning.drift_fade_floor
+	var fade := 1.0
+	if ss > tuning.drift_max_deg:
+		fade = clampf(floor_fade + (ss - tuning.drift_max_deg) / 12.0, floor_fade, 1.6)  # re-engage HARD to catch a spin (overrides)
+	else:
+		# Below the spin threshold the assist fades by whichever is FURTHER along: the slide angle
+		# (sideslip past drift_hold) OR the DRIFT INTENT (_drift, set by a brake-slide/handbrake). The
+		# intent term fixes sluggish initiation — committing to a brake-TAP drops the assist at once so
+		# the rear steps out fast, instead of the assist damping the rotation until sideslip claws past
+		# drift_hold (a barrier a quick tap can't punch through). Normal driving (_drift=0) keeps full
+		# anti-spin; the >drift_max_deg branch above still overrides to catch a real spin.
+		var ss_fade := 1.0
+		if ss > tuning.drift_hold_deg:
+			ss_fade = lerpf(1.0, floor_fade, (ss - tuning.drift_hold_deg) / maxf(tuning.drift_max_deg - tuning.drift_hold_deg, 1.0))
+		var intent_fade := lerpf(1.0, floor_fade, _drift)
+		fade = minf(ss_fade, intent_fade)
+	fade = lerpf(1.0, fade, _drift_speed_gate())  # full assist at low speed so a slide can't persist to a crawl
+	apply_torque(Vector3.UP * (-excess * tuning.stability_assist * fade) * inertia.y)
+
+# Generous spin SAFETY (not a drift cap): only past ~90° — i.e. when the nose has swung past
+# sideways toward facing backward — do we bleed the excess yaw, so the car can't complete a 180°
+# spin. Big satisfying drifts up to ~90° are left completely free; this only stops a true spin-out.
+func _limit_drift_angle() -> void:
+	var speed := linear_velocity.length()
+	if speed < 3.0:
+		return
+	var ss := _sideslip_deg()
+	var limit := 90.0
+	if ss <= limit:
+		return
+	var fwd_speed := linear_velocity.dot(-global_transform.basis.z)
+	var desired_yaw := fwd_speed * tan(_steer_angle) / _wheelbase
+	var over := angular_velocity.y - desired_yaw
+	var k := clampf((ss - limit) / 25.0, 0.15, 1.0)
+	var av := angular_velocity
+	av.y -= over * k
+	angular_velocity = av
+
+# Unsigned sideslip (deg): how sideways the car is, FOLDED so straight reverse reads 0, not 180 —
+# otherwise reversing (velocity opposite the nose) looks like a huge drift (FX + speed-scrub).
+func _sideslip_deg() -> float:
+	var a := absf(_signed_sideslip_deg())  # 0..180
+	return minf(a, 180.0 - a)
+
+# Signed sideslip (deg): + = velocity is to the LEFT of the nose. Lets us tell a true countersteer
+# (steer sign matches the slide sign) from steering INTO the slide.
+func _signed_sideslip_deg() -> float:
+	var v := linear_velocity
+	v.y = 0.0
+	if v.length() < 2.0:
+		return 0.0
+	var fwd := -global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		return 0.0
+	return rad_to_deg(fwd.normalized().signed_angle_to(v.normalized(), Vector3.UP))
+
+# 0 for a CONTROLLED high-speed drift (speedslide), → 1 for a low-speed or over-angled spin. Gates
+# the anti-donut power-cut + rotation-scrub so they punish spins/donuts but leave a clean slide alone.
+func _spin_risk() -> float:
+	var low_speed := clampf((tuning.drift_power_min_kmh - linear_velocity.length() * 3.6) / 40.0, 0.0, 1.0)
+	var overcooked := clampf((_sideslip_deg() - tuning.drift_overcook_deg) / 30.0, 0.0, 1.0)
+	return maxf(low_speed, overcooked)
+
+# 0 below drift_floor_speed → 1 at drift_min_speed. Gates drift shedding + stability fade together.
+func _drift_speed_gate() -> float:
+	var span := maxf(tuning.drift_min_speed - tuning.drift_floor_speed, 0.1)
+	return clampf((linear_velocity.length() - tuning.drift_floor_speed) / span, 0.0, 1.0)
+
+func _apply_speed_cap(ground_normal: Vector3) -> void:
+	var v := linear_velocity
+	var ground_vel := v - ground_normal * v.dot(ground_normal)
+	var sp := ground_vel.length()
+	if sp > tuning.max_speed:
+		linear_velocity = ground_vel.normalized() * tuning.max_speed + ground_normal * v.dot(ground_normal)
 
 func _apply_low_speed_stiction() -> void:
-	# A parked car (no throttle/brake) should sit DEAD still. The tire model is numerically stiff
-	# near zero slip and leaves a tiny residual creep + yaw wiggle (the 0↔1 km/h buzz + phantom
-	# skid). Below a crawl, with no driver input, bleed off the horizontal + angular velocity so
-	# it settles. Vertical velocity is left alone so the suspension can still settle/compress.
-	# Disabled the instant you touch throttle or brake, so it never fights real driving.
-	if _input_throttle > 0.01 or _input_brake > 0.01:
+	# A parked car (no input) should sit dead still — bleed off residual creep + yaw jitter.
+	if _input_throttle > 0.01 or _input_brake > 0.01 or _input_handbrake > 0.01:
 		return
 	var hv := linear_velocity
 	if hv.x * hv.x + hv.z * hv.z > STICTION_SPEED * STICTION_SPEED:
@@ -145,308 +443,149 @@ func _apply_low_speed_stiction() -> void:
 	linear_velocity = hv
 	angular_velocity = angular_velocity.lerp(Vector3.ZERO, STICTION_DAMP)
 
-func _apply_stability_assist() -> void:
-	# Yaw-rate assist: nudge the actual yaw rate toward the rate the steering is asking for
-	# (bicycle model: yaw = v·tan(δ)/wheelbase). If the car is under-rotating (understeer) it
-	# adds yaw to help turn-in; if it's over-rotating (slide / weave wobble) it damps it.
-	# Either way it never fights the commanded turn. Braking RELEASES it and the handbrake
-	# disables it. It also fades as sideslip grows, so once you're actually sliding the drift
-	# HOLDS (you control it with countersteer) instead of being snapped straight — but small
-	# wobbles / weaves (low sideslip) stay fully damped and planted.
-	# Assist stays FULLY on unless we're actually drifting → pure steering can't induce oversteer
-	# (planted, real-car feel). During a drift it backs off (so the slide holds): faded by braking
-	# and across the drift band (hold→max), then RE-ENGAGES past drift_max to catch a true spin.
-	var release := 1.0
-	if _drifting:
-		release = clampf(1.0 - _input_brake / tuning.brake_drift_release, 0.0, 1.0)
-		var ss := _sideslip_deg()
-		var slide_fade: float
-		if ss <= tuning.drift_max_deg:
-			slide_fade = lerpf(1.0, 0.1, clampf((ss - tuning.drift_hold_deg) / maxf(tuning.drift_max_deg - tuning.drift_hold_deg, 1.0), 0.0, 1.0))
-		else:
-			slide_fade = clampf(0.1 + (ss - tuning.drift_max_deg) / 15.0, 0.0, 1.0)
-		# At low speed the assist stays fully on so a slide can't persist into a crawl.
-		slide_fade = lerpf(1.0, slide_fade, _drift_speed_gate())
-		release = minf(release, slide_fade)
-	if tuning.stability_assist <= 0.0 or _input_handbrake > 0.1 or release <= 0.01:
-		return
-	var fwd := -global_transform.basis.z
-	var fwd_speed := linear_velocity.dot(fwd)
-	if absf(fwd_speed) < 3.0:
-		return
-	var steer_angle := InputController.steer_angle_rad(_input_steer, linear_velocity.length(), tuning)
-	var wheelbase: float = absf(_wheel_fl.position.z - _wheel_rl.position.z)
-	var desired_yaw := fwd_speed * tan(steer_angle) / wheelbase
-	var excess := angular_velocity.y - desired_yaw
-	apply_torque(Vector3.UP * (-excess * tuning.stability_assist * release) * mass)
+# --- Boosters (turbo / speed pads) --------------------------------------------
 
-func _apply_upright_assist() -> void:
-	# Right the chassis once it tilts past the threshold (arcade anti-rollover). Corrects
-	# roll + pitch toward level while leaving yaw (steering/drift) untouched.
-	if tuning.upright_strength <= 0.0:
+# Called by a BoostPad Area3D when the car drives onto it. level: 0=Normal, 1=Super, 2=Ultra
+# (rising strength). Maps the tier to a peak acceleration from tuning and (re)arms the boost timer.
+func apply_boost_level(level: int) -> void:
+	var accel := tuning.boost_accel_normal
+	if level == 1:
+		accel = tuning.boost_accel_super
+	elif level >= 2:
+		accel = tuning.boost_accel_ultra
+	# Overlapping / chained pads: keep the STRONGER kick and restart the window so pads stack their
+	# duration instead of a weaker/expiring one cutting a fresh one short.
+	_boost_accel = maxf(_boost_accel, accel) if _boost_timer > 0.0 else accel
+	_boost_duration = maxf(tuning.boost_duration, 0.01)
+	_boost_timer = _boost_duration
+
+# Apply the active boost as a forward force that tapers from full → 0 across its window (a punch
+# that fades). Pushes along horizontal TRAVEL so it adds speed without yawing the car; from a
+# near-stop it fires along the nose so a standing-start pad still launches you. The surface speed
+# cap (_apply_speed_cap) still bounds the result.
+func _apply_boost(delta: float) -> void:
+	if _boost_timer <= 0.0 or _boost_duration <= 0.0:
 		return
+	var dir := linear_velocity
+	dir.y = 0.0
+	if dir.length() < 3.0:
+		dir = -global_transform.basis.z
+		dir.y = 0.0
+	if dir.length() < 0.01:
+		_boost_timer = maxf(_boost_timer - delta, 0.0)
+		return
+	var taper := _boost_timer / _boost_duration  # 1 → 0 over the window
+	apply_central_force(dir.normalized() * _boost_accel * taper * mass)
+	_boost_timer = maxf(_boost_timer - delta, 0.0)
+
+# --- Air control --------------------------------------------------------------
+
+func _air_control(delta: float) -> void:
 	var up := global_transform.basis.y
-	var tilt := up.angle_to(Vector3.UP)
-	var thresh := deg_to_rad(tuning.upright_threshold_deg)
-	if tilt <= thresh:
+	var w := angular_velocity
+	# Steer commands a yaw rate about the car's up axis (preserve other rotation = momentum).
+	var yaw_now := w.dot(up)
+	var yaw_target := _input_steer * tuning.air_yaw_rate
+	var yaw_new := move_toward(yaw_now, yaw_target, tuning.air_yaw_accel * delta)
+	w += up * (yaw_new - yaw_now)
+	# Airbrake: braking damps pitch + roll spin so the car lands flat (yaw is preserved).
+	if _input_brake > 0.1:
+		var yaw_component := up * w.dot(up)
+		var pitch_roll := w - yaw_component
+		w -= pitch_roll * clampf(tuning.air_brake_damp * delta, 0.0, 1.0)
+	angular_velocity = w
+
+# --- Cosmetic engine model (tachometer + audio only) --------------------------
+
+func _update_engine_feel() -> void:
+	var v_fwd := linear_velocity.dot(-global_transform.basis.z)
+	var speed_kmh := absf(v_fwd) * 3.6
+	if v_fwd < -0.5:
+		_gear = -1
+	elif speed_kmh < 1.0 and _input_throttle < 0.01:
+		_gear = 0
+	else:
+		var per := tuning.engine_top_kmh / float(maxi(tuning.gear_count, 1))
+		_gear = clampi(int(speed_kmh / per) + 1, 1, tuning.gear_count)
+		var into := fmod(speed_kmh, per) / per
+		var target := lerpf(tuning.idle_rpm, tuning.redline_rpm, into)
+		_rpm = lerpf(_rpm, maxf(target, tuning.idle_rpm), 0.25)
 		return
-	var axis := up.cross(Vector3.UP)
-	if axis.length() < 0.0001:
-		return
-	var yaw_rate := Vector3.UP * angular_velocity.dot(Vector3.UP)
-	var tilt_rate := angular_velocity - yaw_rate  # roll + pitch rate only
-	var torque := axis.normalized() * (tilt - thresh) * tuning.upright_strength - tilt_rate * tuning.upright_damping
-	apply_torque(torque * mass)
+	_rpm = lerpf(_rpm, tuning.idle_rpm + tuning.redline_rpm * 0.25 * _input_throttle, 0.25)
+
+# --- Reset / respawn ----------------------------------------------------------
 
 func set_respawn(t: Transform3D) -> void:
-	# Phase 13: the track moves the reset point to the last validated checkpoint.
 	_spawn_transform = t
 
 func _reset_to_spawn() -> void:
-	# Snap to the current respawn pose (spawn, or last checkpoint) and kill all motion.
 	global_transform = _spawn_transform
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
-	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
+	_steer_angle = 0.0
+	_boost_timer = 0.0
+	_boost_accel = 0.0
+	for w in _wheels:
 		w.reset_spin()
 
-func _apply_drift_scrub() -> void:
-	# Sliding sideways scrubs speed — the more sideways, the harder it drags. A clean, shallow
-	# drift (near drift_hold_deg) costs almost nothing; an overcooked sideways slide bleeds speed
-	# fast. The decel opposes horizontal velocity and scales with the slide angle past the clean
-	# threshold, SQUARED — so good slides keep most of their speed and bad ones don't. This is
-	# what makes a tidy drift fast and a sloppy one slow (Trackmania feel). Grounded only.
-	var hv := linear_velocity
-	hv.y = 0.0
-	if hv.length() < 3.0:
-		return
-	if not (_wheel_fl._grounded or _wheel_fr._grounded or _wheel_rl._grounded or _wheel_rr._grounded):
-		return
-	var ss := _sideslip_deg()
-	if ss <= tuning.drift_hold_deg:
-		return  # below the clean-drift threshold (and all normal cornering) → no scrub
-	var over := clampf((ss - tuning.drift_hold_deg) / (90.0 - tuning.drift_hold_deg), 0.0, 1.0)
-	var decel := tuning.drift_scrub * over * over  # m/s²; squared → reward clean slides, punish big ones
-	apply_central_force(-hv.normalized() * mass * decel)
+# --- Helpers ------------------------------------------------------------------
 
-func _apply_aero() -> void:
-	var v := linear_velocity
-	var speed := v.length()
-	if speed < 0.01:
-		return
-	# Drag: opposes the velocity vector, grows with v². F = 0.5·ρ·CdA·|v|·v.
-	var drag := -0.5 * AIR_DENSITY * tuning.drag_area_cd * speed * v
-	apply_central_force(drag)
-	# Downforce: presses the chassis toward the track along its own down axis. This
-	# compresses the suspension → higher tire normal load → more grip at speed (the
-	# coupling is implicit; wheels read the deeper compression next tick).
-	var down_mag := 0.5 * AIR_DENSITY * tuning.downforce_area_cl * speed * speed
-	apply_central_force(-global_transform.basis.y * down_mag)
+func _grounded_wheels() -> Array[Wheel]:
+	var out: Array[Wheel] = []
+	for w in _wheels:
+		if w._grounded:
+			out.append(w)
+	return out
 
-func _apply_steering() -> void:
-	# Rotate the front wheel nodes about their local Y (pure-Y keeps the suspension ray
-	# vertical). Grip-limited base angle uses FORWARD speed (so a sideways slide, which has
-	# lower forward speed, frees up lock). When actually sliding, blend toward the full
-	# mechanical lock so you can countersteer and HOLD a drift (controllable, Trackmania-style).
-	var fwd_speed := absf(linear_velocity.dot(-global_transform.basis.z))
-	var base_angle := InputController.steer_angle_rad(_input_steer, fwd_speed, tuning)
-	var full_lock := _input_steer * deg_to_rad(tuning.steer_max_angle_lowspeed_deg)
-	# Only blend toward full mechanical lock (countersteer authority) while actually drifting —
-	# otherwise steering stays purely grip-limited so it can't unlock into oversteer on its own.
-	var slide := 0.0
-	if _drifting:
-		slide = clampf((_sideslip_deg() - tuning.drift_countersteer_deg) / 25.0, 0.0, 1.0)
-	var angle := lerpf(base_angle, full_lock, slide)
-	_wheel_fl.rotation.y = angle
-	_wheel_fr.rotation.y = angle
+func _average_normal(grounded: Array[Wheel]) -> Vector3:
+	var n := Vector3.ZERO
+	for w in grounded:
+		n += w._contact_normal
+	return n.normalized() if n.length() > 0.01 else Vector3.UP
 
-func _check_impact_hitstop(delta: float) -> void:
-	# Phase 16: a hard crash (one-tick deceleration past IMPACT_G, while actually moving) briefly
-	# slows time for a tactile "crunch", then snaps back. The restore timer ignores time_scale so
-	# it fires in real time even while the world is near-frozen. Global time_scale = single-car OK.
-	var speed := linear_velocity.length()
-	var decel := (_prev_speed - speed) / maxf(delta, 0.0001)
-	if not _hitstopping and _prev_speed > 8.0 and decel > IMPACT_G * 9.81:
-		_hitstopping = true
-		Engine.time_scale = HITSTOP_SCALE
-		get_tree().create_timer(HITSTOP_TIME, true, false, true).timeout.connect(_end_hitstop)
-	_prev_speed = speed
-
-func _end_hitstop() -> void:
-	Engine.time_scale = 1.0
-	_hitstopping = false
-
-func _update_drift_state() -> void:
-	# Decide whether we're in an INTENTIONAL drift. Pure steering must never break the rear loose
-	# at normal speeds — the grip-limited steering just caps how hard you can turn, so the car
-	# stays planted like a real one. Only braking-WHILE-steering or the handbrake initiates a
-	# slide; and only above grip_loss_speed does sheer speed let go on its own. Hysteresis: once
-	# drifting we hold it (rear loose, assist faded, countersteer unlocked) until the slide decays
-	# below drift_hold_deg with no input — so a drift sustains after you release the brake.
-	var speed := linear_velocity.length()
-	if speed < tuning.drift_floor_speed:
-		_drifting = false
-		return
-	var intentional := _input_handbrake > 0.3 or (_input_brake > 0.2 and absf(_input_steer) > 0.2)
-	if intentional or speed > tuning.grip_loss_speed:
-		_drifting = true
-	elif _drifting and _sideslip_deg() < tuning.drift_hold_deg:
-		_drifting = false
-
-func is_drifting() -> bool:
-	return _drifting
-
-# Horizontal angle (deg) between the car's heading and its velocity — how sideways it is.
-func _sideslip_deg() -> float:
-	var v := linear_velocity
-	v.y = 0.0
-	if v.length() < 2.0:
-		return 0.0
+func _ground_forward(ground_normal: Vector3) -> Vector3:
 	var fwd := -global_transform.basis.z
-	fwd.y = 0.0
-	return rad_to_deg(absf(fwd.normalized().signed_angle_to(v.normalized(), Vector3.UP)))
+	var projected := fwd - ground_normal * fwd.dot(ground_normal)
+	return projected.normalized() if projected.length() > 0.01 else fwd
 
-# 0 below drift_floor_speed (rear fully grips → no drift at a crawl), ramping to 1 at
-# drift_min_speed (full drift available at corner speed). Shared by the rear-grip gate and the
-# stability-assist low-speed hold so they engage/release together.
-func _drift_speed_gate() -> float:
-	var span := maxf(tuning.drift_min_speed - tuning.drift_floor_speed, 0.1)
-	return clampf((linear_velocity.length() - tuning.drift_floor_speed) / span, 0.0, 1.0)
+# --- Telemetry for HUD / cameras / audio / FX (unchanged contract) ------------
 
-func _update_drivetrain(delta: float) -> void:
-	# Engine ⇄ wheels are coupled through the gearbox: wheel speed sets engine rpm,
-	# engine torque (geared up) drives the wheels. Order: read wheel speed → set rpm →
-	# let the transmission (auto) shift on that rpm → recompute ratio → apply torque.
-	var pairs := _driven_pairs()
-	var ratio := _transmission.ratio()
-	var wheel_rpm := _avg_driven_omega(pairs) * 60.0 / TAU
-	_engine.set_rpm(wheel_rpm * ratio * tuning.final_drive, ratio != 0.0, _input_throttle, delta, _transmission.is_shifting())
-	# Auto-shift on a ROAD-SPEED-derived rpm (ideal no-slip wheel speed), not the engine
-	# rpm — otherwise launch wheelspin spikes the engine to redline and the box hunts.
-	var road_speed := linear_velocity.dot(-global_transform.basis.z)
-	var shift_rpm := absf(road_speed / tuning.wheel_radius * ratio * tuning.final_drive * 60.0 / TAU)
-	_transmission.update(delta, shift_rpm)
-	ratio = _transmission.ratio()
-
-	var eng_torque := _engine.torque(_input_throttle, delta)
-	if _transmission.is_shifting():
-		eng_torque = 0.0  # clutch out / torque interrupted during the shift
-	var axle_torque := eng_torque * ratio * tuning.final_drive * tuning.drivetrain_efficiency
-
-	# Brake bias front/rear (kept total torque ~constant). Rear-biased so the front keeps
-	# steering grip under braking. Braking WHILE STEERING boosts the rear brake so the back
-	# locks and steps out → trail-braking initiates a drift; straight braking stays balanced.
-	var brake_force: float = _input_brake * tuning.brake_torque_max
-	var front_brake: float = brake_force * tuning.brake_bias_front * 2.0
-	var rear_drift_boost := 1.0 + tuning.brake_drift_boost * absf(_input_steer)
-	var rear_brake: float = brake_force * (1.0 - tuning.brake_bias_front) * 2.0 * rear_drift_boost
-	var handbrake: float = _input_handbrake * tuning.handbrake_torque
-	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
-		w.drive_torque = 0.0
-		w.wheel_inertia = tuning.wheel_inertia
-	_wheel_fl.brake_torque = front_brake
-	_wheel_fr.brake_torque = front_brake
-	# Handbrake locks the REAR only → rear loses grip → the back swings out (drift).
-	_wheel_rl.brake_torque = rear_brake + handbrake
-	_wheel_rr.brake_torque = rear_brake + handbrake
-	# Drift trigger: braking-WHILE-steering (or handbrake) sheds rear lateral grip so the back
-	# breaks loose into a controllable slide — proportional to input, and zero when braking
-	# straight (no steer) so straight-line braking stays planted. This is what actually makes
-	# the car drift now that overall grip is high enough to resist a brake-only slide.
-	var drift := clampf(_input_brake * absf(_input_steer) * 1.5 + _input_handbrake, 0.0, 1.0)
-	# Sustain: while already sliding, keep the rear loose so the drift HOLDS — more under
-	# throttle (power-oversteer keeps it out), so you maintain it on the gas + countersteer,
-	# and lifting/straightening lets the rear hook back up (sideslip drops → grip returns).
-	# The sideslip-driven SUSTAIN only applies once we're actually drifting (see _update_drift_state),
-	# so incidental steering sideslip at speed never sheds rear grip — only an initiated drift does.
-	var ss := _sideslip_deg()
-	if _drifting:
-		var slide := clampf((ss - tuning.drift_hold_deg) / 25.0, 0.0, 1.0)
-		if ss > tuning.drift_max_deg:
-			slide *= clampf(1.0 - (ss - tuning.drift_max_deg) / 20.0, 0.0, 1.0)  # regrip past the limit → recover
-		drift = maxf(drift, slide * (0.45 + 0.45 * _input_throttle))
-	# Speed gate: EVERY way of shedding rear grip (handbrake, trail-brake, AND the auto-sustain)
-	# fades out below drift_min_speed and is fully gone below drift_floor_speed — so the rear
-	# hooks back up at low speed and you simply can't drift/slide at a crawl (esp. on low-grip
-	# grass). Real corner-speed drifts (above drift_min_speed) are unaffected.
-	drift *= _drift_speed_gate()
-	var rear_lat := lerpf(tuning.rear_grip_balance, tuning.drift_grip_min, drift)
-	_wheel_rl.lat_grip_scale = rear_lat
-	_wheel_rr.lat_grip_scale = rear_lat
-	if pairs.is_empty():
-		return
-	# Engine + gearbox rotational inertia reflected to each driven wheel through the
-	# gearing squared. In low gears this dwarfs the bare wheel inertia and is what keeps
-	# a full-throttle launch from instantly lighting up the tires.
-	var driven_count := pairs.size() * 2
-	var gearing := ratio * tuning.final_drive
-	var driven_inertia := tuning.wheel_inertia + tuning.engine_inertia * gearing * gearing / float(driven_count)
-	var per_axle := axle_torque / float(pairs.size())  # equal split across driven axles
-	for pair in pairs:
-		var left: Wheel = pair[0]
-		var right: Wheel = pair[1]
-		left.wheel_inertia = driven_inertia
-		right.wheel_inertia = driven_inertia
-		var s := _differential.split(per_axle, left._wheel_angular_velocity, right._wheel_angular_velocity)
-		left.drive_torque = s.x
-		right.drive_torque = s.y
-
-func _driven_pairs() -> Array:
-	var pairs: Array = []
-	if _wheel_fl.is_driven:
-		pairs.append([_wheel_fl, _wheel_fr])
-	if _wheel_rl.is_driven:
-		pairs.append([_wheel_rl, _wheel_rr])
-	return pairs
-
-func _avg_driven_omega(pairs: Array) -> float:
-	if pairs.is_empty():
-		return 0.0
-	var sum := 0.0
-	for pair in pairs:
-		sum += pair[0]._wheel_angular_velocity + pair[1]._wheel_angular_velocity
-	return sum / float(pairs.size() * 2)
-
-# Telemetry for testbenches / HUD (Phase 17) / cameras (Phase 11).
 func engine_rpm() -> float:
-	return _engine.rpm
+	return _rpm
 
 func current_gear() -> int:
-	return _transmission.gear
+	return _gear
 
 func redline() -> float:
 	return tuning.redline_rpm
 
 func steer_input() -> float:
-	return _input_steer  # +1 = full left, used for camera yaw-lead
+	return _input_steer
+
+func is_drifting() -> bool:
+	return _drifting
+
+# True while a turbo-pad boost is active — for HUD / camera FOV kick / boost FX + audio.
+func is_boosting() -> bool:
+	return _boost_timer > 0.0
 
 func wheels() -> Array:
-	return [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]
+	return _wheels
 
 func avg_suspension_compression() -> float:
 	var sum := 0.0
-	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
+	for w in _wheels:
 		sum += w._suspension_compression
 	return sum * 0.25
 
 func surface_roughness() -> float:
 	var sum := 0.0
 	var n := 0
-	for w in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
+	for w in _wheels:
 		if w._grounded:
 			sum += SurfaceType.roughness(w._surface_type)
 			n += 1
 	return sum / float(n) if n > 0 else 0.0
-
-func _apply_arb(left: Wheel, right: Wheel, k: float) -> void:
-	if not (left._grounded and right._grounded):
-		return
-	var delta := left._suspension_compression - right._suspension_compression
-	var force := k * delta
-	var up_l := left.global_transform.basis.y
-	var up_r := right.global_transform.basis.y
-	apply_force(up_l * force, left.global_position - global_position)
-	apply_force(up_r * -force, right.global_position - global_position)
 
 static func _compute_box_inertia(size: Vector3, m: float) -> Vector3:
 	var sx2 := size.x * size.x

@@ -18,10 +18,20 @@ var _track: Path3D
 var _cam: Camera3D
 var _markers: Node3D
 var _drag_idx: int = -1
-var _ramp_mode: bool = false
+# Placement mode: 0=POINTS, 1=RAMPS, 2=BOOST Normal, 3=BOOST Super, 4=BOOST Ultra.
+# Boost modes 2..4 map to a tier via (_place_mode - 2).
+var _place_mode: int = 0
 var _mode_btn: Button
 var _marker_mesh: SphereMesh
 var _mat: StandardMaterial3D
+
+const MODE_LABELS := [
+	"Mode: POINTS",
+	"Mode: RAMPS (click=jump)",
+	"Mode: BOOST · Normal",
+	"Mode: BOOST · Super",
+	"Mode: BOOST · Ultra",
+]
 
 func _ready() -> void:
 	_track = get_node_or_null(track_path) as Path3D
@@ -53,8 +63,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				var w := _ground(mb.position)
-				if _ramp_mode:
+				if _place_mode == 1:
 					_track.call("add_ramp", w)
+				elif _place_mode >= 2:
+						_track.call("add_boost", w, _place_mode - 2)
 				else:
 					var idx := _nearest(w)
 					if idx >= 0:
@@ -65,8 +77,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_drag_idx = -1
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			var w := _ground(mb.position)
-			if _ramp_mode:
+			if _place_mode == 1:
 				_track.call("remove_ramp_near", w)
+			elif _place_mode >= 2:
+				_track.call("remove_boost_near", w)
 			else:
 				var idx := _nearest(w)
 				if idx >= 0:
@@ -167,20 +181,20 @@ func _build_ui() -> void:
 	box.position = Vector2(18, 18)
 	ui.add_child(box)
 	var help := Label.new()
-	help.text = "TRACK EDITOR\nLeft-click: add (point or ramp)\nDrag a dot: move   Right-click: delete\nScroll: zoom   Arrows: pan"
+	help.text = "TRACK EDITOR\nLeft-click: add (point / ramp / boost)\nDrag a dot: move   Right-click: delete\nMode button cycles points > ramps > boost tiers\nScroll: zoom   Arrows: pan"
 	box.add_child(help)
 	_mode_btn = Button.new()
-	_mode_btn.text = "Mode: POINTS"
+	_mode_btn.text = MODE_LABELS[_place_mode]
 	_mode_btn.custom_minimum_size = Vector2(220, 34)
-	_mode_btn.pressed.connect(_toggle_mode)
+	_mode_btn.pressed.connect(_cycle_mode)
 	box.add_child(_mode_btn)
 	_add_button(box, "Save", _save_track)
 	_add_button(box, "Test Drive  >", _test_drive)
 	_add_button(box, "Reset", _reset_track)
 
-func _toggle_mode() -> void:
-	_ramp_mode = not _ramp_mode
-	_mode_btn.text = "Mode: RAMPS (click=place jump)" if _ramp_mode else "Mode: POINTS"
+func _cycle_mode() -> void:
+	_place_mode = (_place_mode + 1) % MODE_LABELS.size()
+	_mode_btn.text = MODE_LABELS[_place_mode]
 
 func _add_button(parent: Node, text: String, cb: Callable) -> void:
 	var b := Button.new()
@@ -192,9 +206,12 @@ func _add_button(parent: Node, text: String, cb: Callable) -> void:
 func _save_track() -> void:
 	_track.call("save_curve")
 	_track.call("save_ramps")
+	_track.call("save_boosts")
 
 func _test_drive() -> void:
 	_track.call("save_curve")
+	_track.call("save_ramps")
+	_track.call("save_boosts")
 	get_tree().change_scene_to_file("res://scenes/tracks/track_path.tscn")
 
 func _reset_track() -> void:

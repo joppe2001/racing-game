@@ -55,7 +55,6 @@ metadata/surface = 2
 shape = SubResource("GroundShape")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="GroundPlane" unique_id=1249931322]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.6848755, 1.5938416, -0.8218994)
 material_override = SubResource("GrassMat")
 mesh = SubResource("GroundMesh")
 

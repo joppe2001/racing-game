@@ -112,6 +112,7 @@ free_cam_toggle={
 
 [physics]
 
+3d/physics_engine="Jolt Physics"
 common/physics_ticks_per_second=120
 3d/default_gravity=9.81
 3d/default_linear_damp=0.0

@@ -38,7 +38,7 @@ func _physics_process(_delta: float) -> void:
 	for i in _wheels.size():
 		_sample_wheel(_wheels[i], _ribbons[i])
 	_rebuild()
-
+	
 func _sample_wheel(w: Object, ribbon: Array) -> void:
 	var amt: float = w.skid_amount()
 	if amt > 0.01 and w.is_grounded():

@@ -24,12 +24,16 @@ extends Path3D
 const SAVE_PATH := "user://track_curve.res"
 const RAMP_PATH := "user://track_ramps.json"
 const RAMP_SCRIPT := preload("res://src/track/ramp.gd")
+const BOOST_PATH := "user://track_boosts.json"
+const BOOST_SCRIPT := preload("res://src/track/boost_pad.gd")
 
 var _gen: Node3D
 var _sig := ""
 var _samples: Array = []
 var _ramps_root: Node3D
 var _ramp_pos: Array = []   # Array[Vector3], ramp positions on the road (XZ)
+var _boosts_root: Node3D
+var _boost_data: Array = [] # Array[{pos: Vector3, level: int}], turbo pads on the road
 # gameplay (runtime only)
 var _lap: LapTimer
 var _car: Node
@@ -53,6 +57,8 @@ func _ready() -> void:
 	_rebuild_all()
 	_load_ramps()
 	_spawn_ramps()
+	_load_boosts()
+	_spawn_boosts()
 	if not Engine.is_editor_hint() and build_gameplay:
 		_setup_gameplay()
 
@@ -112,6 +118,57 @@ func save_ramps() -> void:
 	for p in _ramp_pos:
 		arr.append([p.x, p.z])
 	var f := FileAccess.open(RAMP_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(arr))
+
+# --- boost pads (turbo / speed pads) ------------------------------------------
+func _load_boosts() -> void:
+	_boost_data.clear()
+	if not FileAccess.file_exists(BOOST_PATH):
+		return
+	var f := FileAccess.open(BOOST_PATH, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text())
+	if data is Array:
+		for e in data:
+			if e is Array and e.size() >= 3:
+				_boost_data.append({"pos": Vector3(float(e[0]), 0.0, float(e[1])), "level": int(e[2])})
+
+func _spawn_boosts() -> void:
+	if _boosts_root != null and is_instance_valid(_boosts_root):
+		_boosts_root.free()
+	_boosts_root = Node3D.new()
+	_boosts_root.name = "Boosts"
+	add_child(_boosts_root)
+	for e in _boost_data:
+		var pad := Area3D.new()
+		pad.set_script(BOOST_SCRIPT)
+		pad.set("level", int(e.level))   # set BEFORE add_child so _ready builds the right colour
+		_boosts_root.add_child(pad)
+		var pos: Vector3 = e.pos
+		pad.global_transform = _oriented(_tangent_at(pos), pos + Vector3.UP * 0.02)
+
+func add_boost(pos: Vector3, level: int) -> void:
+	_boost_data.append({"pos": Vector3(pos.x, 0.0, pos.z), "level": int(level)})
+	_spawn_boosts()
+
+func remove_boost_near(pos: Vector3, radius: float = 12.0) -> void:
+	var bi := -1
+	var bd := radius * radius
+	for i in _boost_data.size():
+		var p: Vector3 = _boost_data[i].pos
+		var d := Vector2(p.x - pos.x, p.z - pos.z).length_squared()
+		if d < bd:
+			bd = d
+			bi = i
+	if bi >= 0:
+		_boost_data.remove_at(bi)
+		_spawn_boosts()
+
+func save_boosts() -> void:
+	var arr := []
+	for e in _boost_data:
+		arr.append([e.pos.x, e.pos.z, e.level])
+	var f := FileAccess.open(BOOST_PATH, FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(arr))
 

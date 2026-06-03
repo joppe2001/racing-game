@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://dix0vne8h2e53"]
 
-[ext_resource type="Script" path="res://src/track/track_editor.gd" id="1_ed"]
-[ext_resource type="Script" path="res://src/track/track_path.gd" id="2_track"]
+[ext_resource type="Script" uid="uid://cai1muj0qpc4c" path="res://src/track/track_editor.gd" id="1_ed"]
+[ext_resource type="Script" uid="uid://bu2ronx6mawj6" path="res://src/track/track_path.gd" id="2_track"]
 
 [sub_resource type="ProceduralSkyMaterial" id="Sky_mat"]
 sky_horizon_color = Color(0.64, 0.66, 0.68, 1)
@@ -19,33 +19,41 @@ ambient_light_color = Color(0.9, 0.92, 0.98, 1)
 ambient_light_energy = 0.55
 
 [sub_resource type="StandardMaterial3D" id="GrassMat"]
-albedo_color = Color(0.30, 0.45, 0.26, 1)
+albedo_color = Color(0.3, 0.45, 0.26, 1)
 
 [sub_resource type="BoxMesh" id="GroundMesh"]
 size = Vector3(1400, 0.2, 1400)
 
-[node name="TrackEditor" type="Node3D"]
+[sub_resource type="Curve3D" id="Curve3D_q336h"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, 90, 0, 130, 0, 0, 0, 0, 0, 0, 90, 0, -110, 0, 0, 0, 0, 0, 0, 20, 0, -175, 0, 0, 0, 0, 0, 0, -90, 0, -130, 0, 0, 0, 0, 0, 0, -90, 0, 110, 0, 0, 0, 0, 0, 0, -20, 0, 175, 0, 0, 0, 0, 0, 0, -87.15784, 43.363388, -45.515182, 0, 0, 0, 0, 0, 0, 8.462212, 79.930374, 18.815208, 0, 0, 0, 0, 0, 0, -19.099754, 36.393692, 84.06263),
+"tilts": PackedFloat32Array(0, 0, 0, 0, 0, 0, 0, 0, 0)
+}
+point_count = 9
+
+[node name="TrackEditor" type="Node3D" unique_id=1693956941]
 script = ExtResource("1_ed")
 track_path = NodePath("Track")
 camera_path = NodePath("EditorCam")
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1136093000]
 environment = SubResource("Env")
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=544565092]
 transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 60, 0)
 light_energy = 1.1
 
-[node name="GroundPlane" type="MeshInstance3D" parent="."]
+[node name="GroundPlane" type="MeshInstance3D" parent="." unique_id=729657104]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, 0)
 material_override = SubResource("GrassMat")
 mesh = SubResource("GroundMesh")
 
-[node name="Track" type="Path3D" parent="."]
+[node name="Track" type="Path3D" parent="." unique_id=754674599]
+curve = SubResource("Curve3D_q336h")
 script = ExtResource("2_track")
 build_gameplay = false
 
-[node name="EditorCam" type="Camera3D" parent="."]
+[node name="EditorCam" type="Camera3D" parent="." unique_id=1284308986]
 transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 200, 0)
 projection = 1
 current = true

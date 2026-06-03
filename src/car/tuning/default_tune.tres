@@ -1,11 +1,6 @@
 [gd_resource type="Resource" script_class="CarTuning" format=3 uid="uid://cuqljilmsthhj"]
 
 [ext_resource type="Script" uid="uid://yqrblycicvut" path="res://src/car/tuning/car_tuning.gd" id="1_cartuning"]
-[ext_resource type="Resource" uid="uid://yytxgod8mlpr" path="res://src/car/tuning/default_tire.tres" id="2_tire"]
-[ext_resource type="Curve" uid="uid://cengtrq000001" path="res://src/car/tuning/default_engine_torque.tres" id="3_engcurve"]
 
 [resource]
 script = ExtResource("1_cartuning")
-tire_model = ExtResource("2_tire")
-engine_torque_curve = ExtResource("3_engcurve")
-gear_ratios = PackedFloat32Array(3.5, 2.3, 1.7, 1.3, 1, 0.8)

@@ -28,10 +28,39 @@ current footprint). I'll scale whatever you pick to match, so don't sweat it.
 ## License
 CC0 / public-domain is safest. If a model needs attribution, note its source + author here.
 
+**In use — `porsche_992_gt3_r.glb`:** "Porsche 992 GT3 R" by **vecarz** (https://www.vecarz.com),
+model by **MattDoesBlender**, via Sketchfab. Licensed **CC BY-NC-SA 4.0** — attribution required,
+**non-commercial only**, modified versions must keep the same licence. Used here for a private,
+non-distributed hobby build (confirmed 2026-06-03). ⚠️ It's also a Porsche trademark/design — do
+**not** publish or sell it with the Porsche name attached. Swap to a CC0 / original car before any
+public release.
+
 ## Current model
-- `sports_car.glb` — "Sports Car 3D Model" (user-provided). ~1.87 × 1.20 × 3.93 m, sits on the
-  ground at the origin, FRONT faces +Z (rotated 180° in car.tscn to our −Z forward). Body +
-  separate front wheels + a combined rear-wheel mesh. Wired in `src/car/car.tscn` as `CarModel`
-  (instance, scale 1.0, y = −1.24 to ground it); the primitive body + primitive wheel visuals
-  are hidden. Physics (collision box + raycast wheels) is unchanged.
-  > Confirm the source's licence before shipping and add attribution here if required.
+- `porsche_992_gt3_r.glb` — Porsche 992 GT3 R (see **License** above for credits/terms). Authored at
+  true real-world scale but shrunk 100× on import (Sketchfab cm→m); model origin sits at the tyre
+  contact plane and FRONT faces +Z. Wired in `src/car/car.tscn` as `CarModel`:
+  `Transform3D(-92,0,0, 0,92,0, 0,0,-92, 0,-1.26,0)` — scale ×92 (→ 1.89 W × 1.15 H × 4.39 L m,
+  matching the old footprint), 180° yaw (→ front to our −Z, left wheels to −X), y = −1.26 to ground
+  it. Grounding verified headless via `src/testbench/grounding.tscn` (tyres rest on the road, ≈5 mm
+  sink). ~489k tris — heavy but fine for a single car. Physics (collision box + raycast wheels) is
+  unchanged; the primitive `Body` + raycast wheel visuals stay hidden.
+
+  **Livery + wheels** are fixed up at runtime by `src/car/car_cosmetics.gd` (the `CarCosmetics` node
+  in `car.tscn`), because the GLB ships both broken:
+  - *Livery:* `EXT_Carpaint_Inst` has no texture in the GLB (flat gray factor) — 45 of 89 materials
+    are textureless, which is why the raw import was white. The #77 AO skin is the loose atlas
+    `assets/models/textures/pink_EXT_Skin_1.png`, painted for the body's UV1 — whose V sits in [1,2]
+    and is flipped vs Godot. CarCosmetics overrides a StandardMaterial3D (skin +
+    `uv1_scale.y = -1, uv1_offset.y = 2`, metallic 0) onto the carpaint surfaces. The other 44
+    textured materials (tyres, glass, lights, decals) import fine straight from the GLB.
+  - *Wheels:* the model's `WHEEL_LF/RF/LR/RR` pivots are identity with geometry baked off-origin, so
+    CarCosmetics rotates each about its measured centre — all four SPIN by road speed (local X axle),
+    front two also STEER (local Y) from `car.steer_angle_rad()`. Motion-blur rim duplicates hidden.
+    (Brake discs/calipers sit under MAIN_BODY, not the wheel pivots, so they don't follow — they're
+    hidden behind the rim anyway.)
+- `sports_car.glb` — previous placeholder, kept in the repo (no longer referenced by `car.tscn`).
+- Inspect/verify with the headless `tools/*.gd` probes — `measure_model` (AABB + node tree),
+  `orient_model` (forward axis, L/R, wheelbase/track, ground), `inspect_materials`, `glb_json`,
+  `uv_probe`, `wheel_probe`. Run: `Godot --headless --path . --script res://tools/<x>.gd -- <glb>`.
+- See it rendered (headless can't): `Godot --path . res://tools/shoot.tscn` saves `tools/_shot.png`;
+  add `-- <steer_deg>` to force a steer/spin close-up pose.
